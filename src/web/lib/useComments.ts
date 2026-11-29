@@ -1,5 +1,5 @@
 import { commentsForPath } from "@/lib/comments";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { CommentMap, CommentSnapshot, DiffComment, DraftLine } from "@/lib/types";
 
@@ -84,14 +84,21 @@ export function useComments(options: Options) {
     const activeScopeRef = useRef(query(options));
     const loadSerialRef = useRef(0);
     const appliedLoadSerialRef = useRef(0);
-    optionsRef.current = options;
     const scope = query(options);
-    if (activeScopeRef.current !== scope) {
-        activeScopeRef.current = scope;
-        revisionRef.current = null;
-        etagRef.current = null;
-        appliedLoadSerialRef.current = 0;
+    const [prevScope, setPrevScope] = useState(scope);
+    if (prevScope !== scope) {
+        setPrevScope(scope);
+        setLoadedScope(null);
     }
+    useLayoutEffect(() => {
+        optionsRef.current = options;
+        if (activeScopeRef.current !== scope) {
+            activeScopeRef.current = scope;
+            revisionRef.current = null;
+            etagRef.current = null;
+            appliedLoadSerialRef.current = 0;
+        }
+    });
 
     const applySnapshot = useCallback(
         (snapshot: CommentSnapshot, requestKey: string, loadSerial?: number, markLoaded = true) => {
@@ -175,7 +182,6 @@ export function useComments(options: Options) {
     }, [applySnapshot]);
 
     useEffect(() => {
-        setLoadedScope(null);
         load().catch(() => {});
         const timer = window.setInterval(() => {
             if (document.visibilityState === "visible") {
