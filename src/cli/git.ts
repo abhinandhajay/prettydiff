@@ -168,7 +168,7 @@ async function includeRenamePairs(
         cwd,
     );
     const fields = r.stdout.split("\0");
-    for (let index = 0; index < fields.length; ) {
+    for (let index = 0; index < fields.length;) {
         const status = fields[index++];
         if (!status) continue;
         const oldPath = fields[index++];
