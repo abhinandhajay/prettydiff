@@ -32,9 +32,9 @@ export default function App() {
     const [selectedRepoId, setSelectedRepoId] = useState<string | undefined>(undefined);
     const [bannerNote, setBannerNote] = useState<string | null>(null);
     const selectedRepoIdRef = useRef(selectedRepoId);
-    selectedRepoIdRef.current = selectedRepoId;
 
     const selectRepo = useCallback((id: string | undefined) => {
+        selectedRepoIdRef.current = id;
         setSelectedRepoId(id);
         writeRepoIdToUrl(id);
     }, []);
@@ -93,9 +93,11 @@ export default function App() {
         onHubChanged,
     );
 
-    useEffect(() => {
+    const [prevStatus, setPrevStatus] = useState(status);
+    if (status !== prevStatus) {
+        setPrevStatus(status);
         if (status === "connected") setBannerNote(null);
-    }, [status]);
+    }
 
     if (repoList.kind === "loading") {
         return (

@@ -243,7 +243,7 @@ export function DiffViewer({
     // Frozen at mount: if defaultSize/minSize tracked leftPanelOpen, flipping that
     // flag mid-drag would re-register the panel and freeze the gesture. Reopen width
     // is restored imperatively via resize() in setReviewPanelOpen instead.
-    const panelDefaultSizeRef = useRef(
+    const [panelDefaultSize] = useState(() =>
         leftPanelOpen ? `${effectiveLeftPanelSize}px` : `${COLLAPSED_LEFT_PANEL_WIDTH}px`,
     );
 
@@ -431,6 +431,7 @@ export function DiffViewer({
 
     useEffect(() => {
         const loadSequence = loadIdRef;
+        // oxlint-disable-next-line react/set-state-in-effect -- fetches the diff; loadDiff resets loading state before the request starts
         loadDiff("initial");
         return () => {
             loadSequence.current++;
@@ -666,6 +667,7 @@ export function DiffViewer({
 
     useEffect(() => {
         if (!payload || initialLoadPending) {
+            // oxlint-disable-next-line react/set-state-in-effect -- the overlay must commit opaque before mountReady flips, or its fade-out never runs
             setMountReady(false);
             return;
         }
@@ -685,11 +687,7 @@ export function DiffViewer({
     ]);
 
     useEffect(() => {
-        if (!payload) {
-            setStagedDiffCardCount(EAGER_DIFF_CARD_COUNT);
-            return;
-        }
-        if (!shouldStageDiffPreload) return;
+        if (!payload || !shouldStageDiffPreload) return;
         if (stagedDiffCardCount >= sortedFiles.length) return;
         const id = window.setTimeout(() => {
             setStagedDiffCardCount((count) =>
@@ -704,6 +702,7 @@ export function DiffViewer({
         const list = commentsForPath(comments, activeDraft.filePath);
         const k = commentKey(activeDraft);
         if (list.some((c) => !c.stale && commentKey(c) === k)) {
+            // oxlint-disable-next-line react/set-state-in-effect -- reacts to polled comment snapshots; the draft must stay cleared if that comment is later deleted
             setActiveDraft(null);
             return;
         }
@@ -829,7 +828,7 @@ export function DiffViewer({
                         panelRef={leftPanelRef}
                         collapsible
                         collapsedSize={`${COLLAPSED_LEFT_PANEL_WIDTH}px`}
-                        defaultSize={panelDefaultSizeRef.current}
+                        defaultSize={panelDefaultSize}
                         minSize={`${MIN_LEFT_PANEL_WIDTH}px`}
                         maxSize={`${MAX_LEFT_PANEL_WIDTH}px`}
                         groupResizeBehavior="preserve-pixel-size"
