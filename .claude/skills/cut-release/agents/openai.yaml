@@ -1,0 +1,4 @@
+interface:
+    display_name: "Cut Release"
+    short_description: "Bump, changelog, tag, and push a release"
+    default_prompt: "Use $cut-release to cut the next release of this project."
