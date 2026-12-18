@@ -86,9 +86,10 @@ Double-check the tag name minus any `v` equals the version file exactly — CI r
 Pushing is the publish step. Summarize precisely what will happen — branch + tag being pushed, that CI (if present) will publish to the registry and create a GitHub release — and **get explicit confirmation**. Then:
 
 ```
-git push origin <branch>
-git push origin vX.Y.Z
+git push --atomic origin <branch> vX.Y.Z
 ```
+
+Keep it one atomic push. The tag alone triggers the publish, so pushing it after a rejected branch push would release a commit that isn't on the branch. If the push is rejected, stop and report it.
 
 ## 10. After the push
 
