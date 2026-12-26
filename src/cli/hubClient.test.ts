@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
 import { createServer, type RequestListener } from "node:http";
+
+import { cleanupDir, makeRepo } from "../../test/helpers/tmpRepo";
 
 import { discoverHub, probeHub, startInstance, type HubTimings } from "./hubClient.js";
 import { HubRegistry, repoIdFor } from "./registry.js";
 import { startServer, type StartedServer } from "./server.js";
-import { makeGitRepo } from "./testUtils.js";
 
 import type { InstanceController } from "./hubClient.js";
 import type { HubReposResponse } from "./types.js";
@@ -92,14 +92,14 @@ describe("probe and discovery", () => {
     const cleanup: string[] = [];
 
     beforeAll(async () => {
-        repoRoot = await makeGitRepo();
+        repoRoot = await makeRepo();
         cleanup.push(repoRoot);
         hub = await makeHub(repoRoot, "probe-hub");
     });
 
     afterAll(async () => {
         await hub.close();
-        await Promise.all(cleanup.map((dir) => rm(dir, { recursive: true, force: true })));
+        await Promise.all(cleanup.map(cleanupDir));
     });
 
     test("probeHub rejects a non-prettydiff server", async () => {
@@ -139,12 +139,12 @@ describe("attach, heartbeat, takeover", () => {
     const cleanup: string[] = [];
 
     afterAll(async () => {
-        await Promise.all(cleanup.map((dir) => rm(dir, { recursive: true, force: true })));
+        await Promise.all(cleanup.map(cleanupDir));
     });
 
     test("attaches to a running hub and unregisters on stop", async () => {
-        const hubRoot = await makeGitRepo();
-        const clientRoot = await makeGitRepo();
+        const hubRoot = await makeRepo();
+        const clientRoot = await makeRepo();
         cleanup.push(hubRoot, clientRoot);
         const hub = await makeHub(hubRoot);
         try {
@@ -163,8 +163,8 @@ describe("attach, heartbeat, takeover", () => {
     });
 
     test("re-registers after the hub forgets it (heartbeat 404)", async () => {
-        const hubRoot = await makeGitRepo();
-        const clientRoot = await makeGitRepo();
+        const hubRoot = await makeRepo();
+        const clientRoot = await makeRepo();
         cleanup.push(hubRoot, clientRoot);
         const registry = new HubRegistry();
         registry.register(hubRoot, "hub-client", { isHub: true });
@@ -195,8 +195,8 @@ describe("attach, heartbeat, takeover", () => {
     });
 
     test("takes over the hub port when the hub dies", async () => {
-        const hubRoot = await makeGitRepo();
-        const clientRoot = await makeGitRepo();
+        const hubRoot = await makeRepo();
+        const clientRoot = await makeRepo();
         cleanup.push(hubRoot, clientRoot);
         const hub = await makeHub(hubRoot, "dying-hub");
         const hubPort = hub.port;
@@ -217,8 +217,8 @@ describe("attach, heartbeat, takeover", () => {
     });
 
     test("N-way race: exactly one attachee wins, the rest re-attach", async () => {
-        const hubRoot = await makeGitRepo();
-        const clientRoots = [await makeGitRepo(), await makeGitRepo(), await makeGitRepo()];
+        const hubRoot = await makeRepo();
+        const clientRoots = [await makeRepo(), await makeRepo(), await makeRepo()];
         cleanup.push(hubRoot, ...clientRoots);
         const hub = await makeHub(hubRoot, "racing-hub");
         const hubPort = hub.port;

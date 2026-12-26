@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtemp, realpath, rm, symlink } from "node:fs/promises";
+import { symlink } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -14,7 +14,6 @@ import { makeWebRoot, SPA_MARKER } from "../../test/helpers/webRoot";
 
 import { HubRegistry, repoIdFor } from "./registry.js";
 import { startServer, type StartedServer } from "./server.js";
-import { makeGitRepo } from "./testUtils.js";
 
 import type { DiffPayload, HubIdentity, HubReposResponse, RegisterResponse } from "./types.js";
 
@@ -234,9 +233,9 @@ describe("hub server", () => {
     const cleanup: string[] = [];
 
     beforeAll(async () => {
-        hubRoot = await makeGitRepo();
-        otherRoot = await makeGitRepo();
-        plainDir = await realpath(await mkdtemp(path.join(os.tmpdir(), "prettydiff-plain-")));
+        hubRoot = await makeRepo();
+        otherRoot = await makeRepo();
+        plainDir = await makeTmpDir();
         cleanup.push(hubRoot, otherRoot, plainDir);
 
         const registry = new HubRegistry();
@@ -252,7 +251,7 @@ describe("hub server", () => {
 
     afterAll(async () => {
         await server.close();
-        await Promise.all(cleanup.map((dir) => rm(dir, { recursive: true, force: true })));
+        await Promise.all(cleanup.map(cleanupDir));
     });
 
     const postJson = (pathname: string, body: unknown, headers: Record<string, string> = {}) =>

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdir, realpath, rm, symlink } from "node:fs/promises";
+import { mkdir, rm, symlink } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -38,12 +38,10 @@ function fileByPath(files: ParsedFile[], p: string): ParsedFile {
 
 describe("getRepoRoot", () => {
     let repo: string;
-    let repoReal: string;
 
     beforeAll(async () => {
         repo = await trackedRepo();
         await commitFile(repo, "a.txt", "hello\n");
-        repoReal = await realpath(repo);
     });
 
     test(
@@ -51,7 +49,7 @@ describe("getRepoRoot", () => {
         async () => {
             const sub = path.join(repo, "nested", "deeper");
             await mkdir(sub, { recursive: true });
-            expect(await getRepoRoot(sub)).toBe(repoReal);
+            expect(await getRepoRoot(sub)).toBe(repo);
         },
         TIMEOUT,
     );

@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
@@ -18,8 +18,9 @@ export function runGit(cwd: string, ...args: string[]): Promise<string> {
     });
 }
 
-export function makeTmpDir(): Promise<string> {
-    return mkdtemp(path.join(os.tmpdir(), "prettydiff-test-"));
+export async function makeTmpDir(): Promise<string> {
+    // os.tmpdir() is a symlink on macOS, and the hub hashes real paths into repo ids.
+    return realpath(await mkdtemp(path.join(os.tmpdir(), "prettydiff-test-")));
 }
 
 // Local config keeps repos hermetic against the developer's global gitconfig
