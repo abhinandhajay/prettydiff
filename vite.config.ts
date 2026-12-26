@@ -6,26 +6,9 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
+import type { DiffPayload } from "./src/cli/types";
+
 const here = path.dirname(fileURLToPath(import.meta.url));
-
-interface DevFixtureBranch {
-    name: string;
-    current?: boolean;
-}
-
-interface DevFixtureFile {
-    status?: string;
-}
-
-interface DevFixturePayload {
-    branch: string;
-    branches?: DevFixtureBranch[];
-    target?: "working-tree" | "branch";
-    targetRef?: string;
-    mergeBase?: string;
-    includeWorkingTree?: boolean;
-    files?: DevFixtureFile[];
-}
 
 function refOffset(ref: string): number {
     let total = 0;
@@ -46,36 +29,31 @@ const DEV_REPOS = [
     },
 ];
 
-function applyDevRepo(
-    payload: DevFixturePayload & { repoRoot?: string },
-    url: URL,
-): (DevFixturePayload & { repoRoot?: string }) | null {
+function applyDevRepo(payload: DiffPayload, url: URL): DiffPayload | null {
     const repoId = url.searchParams.get("repo");
     if (!repoId) return payload;
     const repo = DEV_REPOS.find((r) => r.id === repoId);
     if (!repo) return null;
-    const files = payload.files ?? [];
     return {
         ...payload,
         repoRoot: repo.repoRoot,
         branch: repo.branch,
         // Vary the file list per repo so switching visibly changes content.
         files: repo.isHub
-            ? files
-            : files.filter((_, index) => (index + refOffset(repo.id)) % 4 !== 0),
+            ? payload.files
+            : payload.files.filter((_, index) => (index + refOffset(repo.id)) % 4 !== 0),
     };
 }
 
-function applyDevFixtureOptions(payload: DevFixturePayload, url: URL): DevFixturePayload {
+function applyDevFixtureOptions(payload: DiffPayload, url: URL): DiffPayload {
     const target = url.searchParams.get("target") === "branch" ? "branch" : "working-tree";
-    const branches = payload.branches ?? [{ name: payload.branch, current: true }];
+    const { branches, files } = payload;
     const fallbackTargetRef = branches.find((branch) => !branch.current)?.name ?? payload.branch;
     const targetRef = url.searchParams.get("targetRef") || payload.targetRef || fallbackTargetRef;
     const branchOptions = branches.some((branch) => branch.name === targetRef)
         ? branches
         : [{ name: targetRef }, ...branches];
     const includeWorkingTree = url.searchParams.get("includeWorkingTree") !== "0";
-    const files = payload.files ?? [];
     const visibleFiles =
         target === "working-tree"
             ? files
