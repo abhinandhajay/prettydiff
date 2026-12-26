@@ -20,7 +20,6 @@ import {
     runCommentsCommand,
 } from "./comments";
 import { CommentStore } from "./commentStore";
-import { canonicalRepoRoot } from "./git";
 import { HubRegistry } from "./registry";
 import { startServer } from "./server";
 
@@ -333,7 +332,7 @@ describe("CLI and browser server sharing", () => {
         await writeRepoFile(sharedRepo, "shared.txt", "after\n");
 
         const registry = new HubRegistry();
-        registry.register((await canonicalRepoRoot(sharedRepo))!, "test-client", { isHub: true });
+        registry.register(sharedRepo, "test-client", { isHub: true });
         const server = await startServer({
             port: 0,
             version: "0.0.0-test",

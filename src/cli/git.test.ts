@@ -37,14 +37,8 @@ function fileByPath(files: ParsedFile[], p: string): ParsedFile {
 }
 
 describe("getRepoRoot", () => {
-    let repo: string;
-
-    beforeAll(async () => {
-        repo = await trackedRepo();
-        await commitFile(repo, "a.txt", "hello\n");
-    });
-
     test("returns the root from a subdirectory", async () => {
+        const repo = await trackedRepo();
         const sub = path.join(repo, "nested", "deeper");
         await mkdir(sub, { recursive: true });
         expect(await getRepoRoot(sub)).toBe(repo);

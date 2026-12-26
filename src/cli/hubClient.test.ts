@@ -94,7 +94,7 @@ describe("probe and discovery", () => {
     beforeAll(async () => {
         repoRoot = await makeRepo();
         cleanup.push(repoRoot);
-        hub = await makeHub(repoRoot, "probe-hub");
+        hub = await makeHub(repoRoot);
     });
 
     afterAll(async () => {
@@ -124,7 +124,7 @@ describe("probe and discovery", () => {
     });
 
     test("discoverHub returns the first responding port in scan order", async () => {
-        const second = await makeHub(repoRoot, "probe-hub-2");
+        const second = await makeHub(repoRoot);
         try {
             const ports = [hub.port, second.port].sort((a, b) => a - b);
             const found = await discoverHub({ ports, probeTimeoutMs: 250 });

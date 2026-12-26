@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-import { makeTmpDir } from "../../test/helpers/tmpRepo";
+import { makeTmpDir, writeRepoFile } from "../../test/helpers/tmpRepo";
 
 import { CommentStore } from "./commentStore";
 
@@ -113,12 +113,11 @@ describe("CommentStore", () => {
         ],
     ])("refuses persisted %s and leaves the file alone", async (_name, contents) => {
         const dir = await makeTmpDir();
-        const file = path.join(dir, "reviews", `${repoId}.json`);
-        await mkdir(path.dirname(file), { recursive: true });
-        await writeFile(file, contents);
+        const file = path.join("reviews", `${repoId}.json`);
+        await writeRepoFile(dir, file, contents);
         await expect(new CommentStore(dir).get(repoId, repoRoot)).rejects.toThrow(
             "cannot read stored comments",
         );
-        expect(await readFile(file, "utf8")).toBe(contents);
+        expect(await readFile(path.join(dir, file), "utf8")).toBe(contents);
     });
 });

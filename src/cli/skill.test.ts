@@ -25,7 +25,7 @@ async function fixture() {
 
 describe("skill install", () => {
     test("installs the packaged skill by default", async () => {
-        const { root, home } = await fixture();
+        const home = await makeTmpDir();
         try {
             const code = await runSkillCommand(["install", "--agent", "codex"], {
                 home,
@@ -38,7 +38,7 @@ describe("skill install", () => {
             expect(skill).toContain("prettydiff comments add");
             expect(skill).toContain("prettydiff comments list");
         } finally {
-            await cleanupDir(root);
+            await cleanupDir(home);
         }
     });
 
