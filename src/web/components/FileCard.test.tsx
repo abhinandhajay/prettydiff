@@ -97,13 +97,13 @@ describe("FileCard grouped comments", () => {
         const controls = within(second!);
         fireEvent.click(controls.getByTitle("Show in sidebar"));
         expect(onFocusComment).toHaveBeenCalledWith("second");
-        fireEvent.click(controls.getByTitle("Edit"));
+        fireEvent.click(controls.getByTitle("Edit comment"));
         fireEvent.change(controls.getByRole("textbox"), { target: { value: "edited second" } });
         // Removing an earlier sibling must preserve the editor on the same comment.
         rerender(<FileCard {...props} comments={comments.slice(1)} />);
         fireEvent.click(controls.getByTitle("Save (⌘/Ctrl ↵)"));
         expect(onEditComment).toHaveBeenCalledWith("second", "edited second");
-        fireEvent.click(controls.getByTitle("Delete"));
+        fireEvent.click(controls.getByTitle("Delete comment"));
         expect(onDeleteComment).toHaveBeenCalledWith("second");
         expect(document.getElementById("comment-line-third")).toHaveTextContent("third note");
     });
@@ -117,7 +117,7 @@ describe("FileCard grouped comments", () => {
             // The card redraws its diff once before it reports completion.
             await waitFor(() => expect(props.onRenderComplete).toHaveBeenCalled());
             const existing = within(document.getElementById("comment-line-first")!);
-            fireEvent.click(existing.getByTitle("Edit"));
+            fireEvent.click(existing.getByTitle("Edit comment"));
             fireEvent.change(existing.getByRole("textbox"), { target: { value: "an edit" } });
             const composer = () => getByPlaceholderText(/^Note something/);
             fireEvent.change(composer(), { target: { value: "a draft" } });

@@ -1,3 +1,4 @@
+import { AgentBadge, CommentActions } from "@/components/CommentControls";
 import { InlineCommentEditor } from "@/components/InlineCommentEditor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -5,7 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
-import { lineTypeAccent } from "@/lib/comments";
+import { allCommentIds, lineTypeAccent } from "@/lib/comments";
 import { formatRelativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
@@ -13,18 +14,15 @@ import {
     ChevronDown,
     ChevronRight,
     Copy,
-    Pencil,
-    Trash2,
     MessageSquareOff,
     FolderClosed,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { CommentLineType, CommentMap, DiffComment } from "@/lib/types";
 
 interface CommentsPanelProps {
     comments: CommentMap;
-    totalCount: number;
     selectedIds: Set<string>;
     onToggleSelected: (id: string) => void;
     onToggleFile: (filePath: string, select: boolean) => void;
@@ -67,14 +65,13 @@ function fileHeaderCheckState(
     activeCount: number,
     selectedInGroup: number,
 ): boolean | "indeterminate" {
-    if (activeCount === 0 || selectedInGroup === 0) return false;
+    if (selectedInGroup === 0) return false;
     if (selectedInGroup === activeCount) return true;
     return "indeterminate";
 }
 
 export function CommentsPanelContent({
     comments,
-    totalCount,
     selectedIds,
     onToggleSelected,
     onToggleFile,
@@ -85,16 +82,8 @@ export function CommentsPanelContent({
     onScrollHandled,
     onJumpToDiff,
 }: CommentsPanelProps) {
-    const groups = useMemo(() => groupByFile(comments), [comments]);
-    const selectedCount = useMemo(() => {
-        let n = 0;
-        for (const list of Object.values(comments)) {
-            for (const c of list) {
-                if (selectedIds.has(c.id) && !c.stale) n += 1;
-            }
-        }
-        return n;
-    }, [comments, selectedIds]);
+    const groups = groupByFile(comments);
+    const selectedCount = allCommentIds(comments).filter((id) => selectedIds.has(id)).length;
 
     const rowRefs = useRef<Map<string, HTMLDivElement>>(new Map());
     const [flashId, setFlashId] = useState<string | null>(null);
@@ -137,7 +126,7 @@ export function CommentsPanelContent({
 
     return (
         <>
-            {totalCount === 0 ? (
+            {groups.length === 0 ? (
                 <div className="text-muted-foreground flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
                     <MessageSquareOff className="size-5 opacity-60" />
                     <p className="text-foreground/65 max-w-55 text-[12px] leading-snug">
@@ -352,14 +341,7 @@ function CommentRow({
                                 outdated
                             </Badge>
                         ) : null}
-                        {comment.author?.kind === "agent" ? (
-                            <Badge
-                                variant="secondary"
-                                className="px-1 py-0 text-[9.5px] font-normal"
-                            >
-                                {comment.author.name ?? "Agent"}
-                            </Badge>
-                        ) : null}
+                        <AgentBadge author={comment.author} />
                         <span className="text-muted-foreground/55 ml-auto shrink-0 text-[10px] tabular-nums">
                             {formatRelativeTime(comment.createdAt)}
                         </span>
@@ -376,7 +358,6 @@ function CommentRow({
                                     setEditing(false);
                                 }}
                                 onCancel={() => setEditing(false)}
-                                rows={3}
                             />
                         </div>
                     ) : (
@@ -394,28 +375,10 @@ function CommentRow({
                             >
                                 show in diff
                             </button>
-                            <div className="ml-auto flex shrink-0 items-center gap-0.5">
-                                {!stale ? (
-                                    <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        className="text-muted-foreground/70 hover:text-foreground size-6"
-                                        onClick={() => setEditing(true)}
-                                        title="Edit comment"
-                                    >
-                                        <Pencil className="size-3" />
-                                    </Button>
-                                ) : null}
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="text-muted-foreground/70 hover:bg-destructive hover:text-destructive-foreground size-6"
-                                    onClick={onDelete}
-                                    title="Delete comment"
-                                >
-                                    <Trash2 className="size-3" />
-                                </Button>
-                            </div>
+                            <CommentActions
+                                onEdit={stale ? undefined : () => setEditing(true)}
+                                onDelete={onDelete}
+                            />
                         </div>
                     ) : null}
                 </div>

@@ -7,7 +7,6 @@ interface Props {
     initialValue: string;
     onSave: (body: string) => void;
     onCancel: () => void;
-    rows?: number;
     minHeightClass?: string;
 }
 
@@ -15,7 +14,6 @@ export function InlineCommentEditor({
     initialValue,
     onSave,
     onCancel,
-    rows = 3,
     minHeightClass = "min-h-14",
 }: Props) {
     const [draft, setDraft] = useState(initialValue);
@@ -36,7 +34,7 @@ export function InlineCommentEditor({
                 ref={ref}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
-                rows={rows}
+                rows={3}
                 className={`bg-background ${minHeightClass} resize-y text-[12.5px] leading-relaxed`}
                 onKeyDown={(e) => {
                     if (e.key === "Escape") {

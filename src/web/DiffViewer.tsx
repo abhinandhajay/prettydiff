@@ -775,9 +775,8 @@ export function DiffViewer({
                     >
                         {leftPanelOpen ? (
                             <ReviewSidebar
-                                open={leftPanelOpen}
                                 activeTab={leftPanelTab}
-                                onOpenChange={setReviewPanelOpen}
+                                onCollapse={() => setReviewPanelOpen(false)}
                                 onTabChange={setLeftPanelTab}
                                 files={sortedFiles}
                                 activePath={activePath}
