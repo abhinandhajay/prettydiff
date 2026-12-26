@@ -22,16 +22,10 @@ import {
 } from "lucide-react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { lineInfo } from "../../cli/review";
+
 import type { ViewMode } from "@/components/ViewToggle";
-import type { PatchLineIndex } from "@/lib/comments";
-import type {
-    CommentLineType,
-    CommentSide,
-    DiffComment,
-    DraftLine,
-    FileStatus,
-    ParsedFile,
-} from "@/lib/types";
+import type { CommentSide, DiffComment, DraftLine, FileStatus, ParsedFile } from "@/lib/types";
 import type { DiffLineAnnotation } from "@pierre/diffs";
 
 function GutterAddButton({ onClick }: { onClick: () => void }) {
@@ -65,7 +59,6 @@ interface Props {
     viewMode: ViewMode;
     wrap: boolean;
     comments: DiffComment[];
-    patchIndex: PatchLineIndex;
     estimatedHeight: number;
     eager: boolean;
     activeDraft: DraftLine | null;
@@ -105,29 +98,6 @@ function splitPath(path: string): { dir: string; base: string } {
     return { dir: path.slice(0, idx + 1), base: path.slice(idx + 1) };
 }
 
-function deriveLineType(
-    index: PatchLineIndex,
-    side: CommentSide,
-    lineNumber: number,
-): { lineType: CommentLineType; lineText: string } | null {
-    if (side === "additions") {
-        const text = index.additions.get(lineNumber);
-        if (text === undefined) return null;
-        if (index.changedAdditions.has(lineNumber)) {
-            return { lineType: "change-addition", lineText: text };
-        }
-        const lineType = index.patchAdditions.has(lineNumber) ? "context" : "context-expanded";
-        return { lineType, lineText: text };
-    }
-    const text = index.deletions.get(lineNumber);
-    if (text === undefined) return null;
-    if (index.changedDeletions.has(lineNumber)) {
-        return { lineType: "change-deletion", lineText: text };
-    }
-    const lineType = index.patchDeletions.has(lineNumber) ? "context" : "context-expanded";
-    return { lineType, lineText: text };
-}
-
 function FileCardImpl({
     file,
     open,
@@ -135,7 +105,6 @@ function FileCardImpl({
     viewMode,
     wrap,
     comments,
-    patchIndex,
     estimatedHeight,
     eager,
     activeDraft,
@@ -219,14 +188,14 @@ function FileCardImpl({
     ) => {
         const hover = getHover();
         if (!hover) return;
-        const derived = deriveLineType(patchIndex, hover.side, hover.lineNumber);
-        if (!derived) return;
+        const line = lineInfo(file, hover.side, hover.lineNumber);
+        if (!line) return;
         onRequestDraft({
             filePath: file.path,
             side: hover.side,
             lineNumber: hover.lineNumber,
-            lineType: derived.lineType,
-            lineText: derived.lineText,
+            lineType: line.lineType,
+            lineText: line.text,
         });
     };
 

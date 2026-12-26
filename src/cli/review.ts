@@ -1,3 +1,4 @@
+// The web viewer bundles this file too, so keep Node imports out of it.
 import type { CommentLineType, CommentMap, CommentSide, DiffComment, ParsedFile } from "./types.js";
 
 interface LineInfo {

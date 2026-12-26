@@ -2,7 +2,6 @@ import { describe, expect, it } from "bun:test";
 
 import {
     allCommentIds,
-    buildFileIndex,
     commentKey,
     commentsForPath,
     commentsByKey,
@@ -10,17 +9,7 @@ import {
     reconcileCommentSelection,
 } from "@/lib/comments";
 
-import type { CommentMap, DiffComment, ParsedFile } from "@/lib/types";
-
-const modified: ParsedFile = {
-    path: "x.ts",
-    status: "modified",
-    additions: 1,
-    deletions: 1,
-    rawPatch: "@@ -1,3 +1,3 @@\n a\n-b\n+B-changed\n c\n",
-    oldContents: "a\nb\nc\nd\ne\n",
-    newContents: "a\nB-changed\nc\nd\ne\n",
-};
+import type { CommentMap, DiffComment } from "@/lib/types";
 
 function makeComment(overrides: Partial<DiffComment> = {}): DiffComment {
     return {
@@ -35,52 +24,6 @@ function makeComment(overrides: Partial<DiffComment> = {}): DiffComment {
         ...overrides,
     };
 }
-
-describe("buildFileIndex", () => {
-    const idx = buildFileIndex(modified);
-
-    it("indexes every line of the full file, not just the patch", () => {
-        expect(idx.additions.size).toBe(5);
-        expect(idx.deletions.size).toBe(5);
-        expect(idx.additions.get(5)).toBe("e");
-        expect(idx.deletions.get(4)).toBe("d");
-    });
-
-    it("marks only genuine changes via the patch scan", () => {
-        expect([...idx.changedAdditions]).toEqual([2]);
-        expect([...idx.changedDeletions]).toEqual([2]);
-    });
-
-    it("tracks which lines fell inside the original patch hunks", () => {
-        // hunk @@ -1,3 +1,3 @@ covers lines 1..3 on both sides.
-        expect([...idx.patchAdditions].sort((a, b) => a - b)).toEqual([1, 2, 3]);
-        expect(idx.patchAdditions.has(5)).toBe(false);
-        expect(idx.patchDeletions.has(4)).toBe(false);
-    });
-    it("handles files without a trailing newline", () => {
-        const idx2 = buildFileIndex({ ...modified, newContents: "a\nb" });
-        expect(idx2.additions.size).toBe(2);
-        expect(idx2.additions.get(2)).toBe("b");
-    });
-
-    it("indexes empty contents as a single empty line", () => {
-        const idx2 = buildFileIndex({ ...modified, oldContents: "" });
-        expect(idx2.deletions.size).toBe(1);
-        expect(idx2.deletions.get(1)).toBe("");
-    });
-
-    it("skips no-newline markers without breaking line counters", () => {
-        const idx2 = buildFileIndex({
-            ...modified,
-            rawPatch:
-                "@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+B\n\\ No newline at end of file\n",
-            oldContents: "a\nb",
-            newContents: "a\nB",
-        });
-        expect([...idx2.changedAdditions]).toEqual([2]);
-        expect([...idx2.changedDeletions]).toEqual([2]);
-    });
-});
 
 describe("commentsForPath", () => {
     it("treats inherited object properties as absent file paths", () => {
