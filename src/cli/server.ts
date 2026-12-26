@@ -286,12 +286,7 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
         }
     });
 
-    app.use(
-        "/assets/*",
-        serveStatic({
-            root: path.relative(process.cwd(), webRoot) || ".",
-        }),
-    );
+    app.use("/assets/*", serveStatic({ root: webRoot }));
 
     app.get("*", async (c) => {
         try {
