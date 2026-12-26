@@ -253,13 +253,10 @@ function linesFromPrefixedRows(rows: string[]): string {
     return rows.map((row) => row.slice(1)).join("\n") + "\n";
 }
 
-function fillerLine(ext: Ext, lineNumber: number): string {
-    if (ext === "md") return `- unchanged context ${lineNumber}`;
-    return `${COMMENT_PREFIX[ext]} unchanged context ${lineNumber}`;
-}
+// Unnumbered, because hunks shift line numbers and a numbered line would then read as a change.
+const FILLER_LINE = "// …";
 
 function buildContentsFromHunks(
-    ext: Ext,
     hunks: HunkSpec[],
 ): Pick<ParsedFile, "oldContents" | "newContents"> {
     const oldLines = new Map<number, string>();
@@ -286,14 +283,14 @@ function buildContentsFromHunks(
 
     const maxOld = Math.max(0, ...oldLines.keys());
     const maxNew = Math.max(0, ...newLines.keys());
-    const oldContents = Array.from({ length: maxOld }, (_, i) => {
-        const lineNumber = i + 1;
-        return oldLines.get(lineNumber) ?? fillerLine(ext, lineNumber);
-    }).join("\n");
-    const newContents = Array.from({ length: maxNew }, (_, i) => {
-        const lineNumber = i + 1;
-        return newLines.get(lineNumber) ?? fillerLine(ext, lineNumber);
-    }).join("\n");
+    const oldContents = Array.from(
+        { length: maxOld },
+        (_, i) => oldLines.get(i + 1) ?? FILLER_LINE,
+    ).join("\n");
+    const newContents = Array.from(
+        { length: maxNew },
+        (_, i) => newLines.get(i + 1) ?? FILLER_LINE,
+    ).join("\n");
 
     return {
         oldContents: oldContents ? `${oldContents}\n` : "",
@@ -341,7 +338,7 @@ function buildModified(path: string, ext: Ext, hunkCount: number): ParsedFile {
         additions,
         deletions,
         rawPatch: `${head}\n${body}\n`,
-        ...buildContentsFromHunks(ext, hunks),
+        ...buildContentsFromHunks(hunks),
     };
 }
 
@@ -493,7 +490,9 @@ if (totalChanged < 10000) throw new Error(`fixture too small: ${totalChanged} ch
 const payload: DiffPayload = {
     repoRoot: "/example/xl-repo",
     branch: "perf-test",
+    branches: [{ name: "main" }, { name: "origin/main" }, { name: "perf-test", current: true }],
     head: "deadbeef0123456789abcdef0123456789abcdef",
+    target: "working-tree",
     files,
 };
 
