@@ -569,6 +569,29 @@ describe("getDiffPayload — working tree", () => {
         TIMEOUT,
     );
 
+    test.each(["diff.mnemonicPrefix", "diff.noprefix"])(
+        "untracked files keep their path and contents with %s set",
+        async (setting) => {
+            const repo = await trackedRepo();
+            await commitFile(repo, "a.txt", "hello\n");
+            await runGit(repo, "config", setting, "true");
+            await writeRepoFile(repo, "notes.txt", "remember\n");
+            await writeRepoFile(repo, "b/notes.txt", "nested\n");
+
+            const payload = await getDiffPayload(repo);
+            expect(payload!.files).toHaveLength(2);
+            for (const [name, contents] of [
+                ["notes.txt", "remember\n"],
+                ["b/notes.txt", "nested\n"],
+            ]) {
+                const expected = { path: name, status: "untracked", newContents: contents };
+                expect(fileByPath(payload!.files, name)).toMatchObject(expected);
+                expect(await getDiffFile(repo, name)).toMatchObject(expected);
+            }
+        },
+        TIMEOUT,
+    );
+
     test.each(["absent", "target.txt", "large.txt", "directory", "two\nlines", "trailing\n"])(
         "untracked symlink to %s uses the link target as contents and size",
         async (target) => {

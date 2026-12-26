@@ -354,7 +354,6 @@ export function DiffViewer({
                 setInitialLoadPending(true);
                 setMountReady(false);
                 setStagedDiffCardCount(EAGER_DIFF_CARD_COUNT);
-                setCompletedFilePaths(new Set());
                 setLargeDiffHint(null);
             }
             fetchDiff({ target: requestTarget, targetRef, includeWorkingTree, repoId })
@@ -383,13 +382,16 @@ export function DiffViewer({
                     refreshComments().catch(() => {});
                     setFileRenderMeta(renderMeta);
                     setStagedDiffCardCount(EAGER_DIFF_CARD_COUNT);
-                    if (mode === "initial") {
-                        setCompletedFilePaths(
+                    // Cards for files that were already on screen stay mounted and
+                    // never report completion again, so keep what they reported.
+                    setCompletedFilePaths(
+                        (completed) =>
                             new Set(
-                                p.files.filter((file) => file.skipped).map((file) => file.path),
+                                p.files
+                                    .filter((file) => file.skipped || completed.has(file.path))
+                                    .map((file) => file.path),
                             ),
-                        );
-                    }
+                    );
                     if (mode === "initial") {
                         setOpenMap(Object.fromEntries(p.files.map((f) => [f.path, true])));
                         if (p.files[0]) setActivePath(p.files[0].path);
@@ -416,6 +418,7 @@ export function DiffViewer({
                     if (mode === "initial") {
                         setInitialLoadPending(false);
                         setLargeDiffHint(null);
+                        setCompletedFilePaths(new Set());
                         setError(e?.message ?? String(e));
                     } else {
                         console.warn("prettydiff: reload failed", e);
