@@ -71,14 +71,10 @@ function validateStored(value: unknown): StoredReview {
         review.schemaVersion !== 1 ||
         typeof review.repoRoot !== "string" ||
         typeof review.revision !== "number" ||
-        !review.comments ||
-        typeof review.comments !== "object"
-    ) {
-        throw new Error("invalid review data");
-    }
-    if (
         !Number.isInteger(review.revision) ||
         review.revision < 0 ||
+        !review.comments ||
+        typeof review.comments !== "object" ||
         Array.isArray(review.comments)
     ) {
         throw new Error("invalid review data");
@@ -227,20 +223,14 @@ export class CommentStore {
 
     delete(repoId: string, repoRoot: string, id: string): Promise<CommentSnapshot> {
         return this.mutate(repoId, repoRoot, (review) => {
-            let found = false;
             for (const [filePath, list] of Object.entries(review.comments)) {
-                const filtered = list.filter((item) => item.id !== id);
-                found ||= filtered.length !== list.length;
-                if (filtered.length) {
-                    Object.defineProperty(review.comments, filePath, {
-                        value: filtered,
-                        enumerable: true,
-                        configurable: true,
-                        writable: true,
-                    });
-                } else delete review.comments[filePath];
+                const index = list.findIndex((item) => item.id === id);
+                if (index === -1) continue;
+                list.splice(index, 1);
+                if (!list.length) delete review.comments[filePath];
+                return;
             }
-            if (!found) throw new Error("comment not found");
+            throw new Error("comment not found");
         });
     }
 }

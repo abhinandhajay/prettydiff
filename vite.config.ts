@@ -24,7 +24,6 @@ interface DevFixturePayload {
     targetRef?: string;
     mergeBase?: string;
     includeWorkingTree?: boolean;
-    generatedAt?: string;
     files?: DevFixtureFile[];
 }
 
@@ -89,7 +88,6 @@ function applyDevFixtureOptions(payload: DevFixturePayload, url: URL): DevFixtur
         ...(target === "branch"
             ? { targetRef, mergeBase: "f1a7b3e0c9d2e4f6", includeWorkingTree }
             : {}),
-        generatedAt: new Date().toISOString(),
         files:
             target === "branch" && !includeWorkingTree
                 ? visibleFiles.filter((file) => file.status !== "untracked")

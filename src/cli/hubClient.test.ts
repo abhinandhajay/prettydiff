@@ -17,8 +17,6 @@ const TEST_TIMINGS: Partial<HubTimings> = {
     heartbeatTimeoutMs: 500,
     heartbeatRetryDelayMs: 100,
     takeoverJitterMaxMs: 50,
-    takeoverRounds: 3,
-    rejoinProbeAttempts: 10,
     rejoinProbeDelayMs: 50,
 };
 

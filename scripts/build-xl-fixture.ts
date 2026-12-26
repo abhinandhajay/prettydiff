@@ -430,19 +430,14 @@ function buildRenamedNoEdits(newPath: string, oldPath: string): ParsedFile {
     };
 }
 
-function buildSkipped(
-    path: string,
-    reason: "binary" | "too-large" | "no-hunks",
-    sizeBytes?: number,
-): ParsedFile {
+function buildSkipped(path: string, reason: "binary" | "too-large" | "no-hunks"): ParsedFile {
     return {
         path,
         status: "modified" as FileStatus,
         additions: 0,
         deletions: 0,
         rawPatch: "",
-        binary: reason === "binary" ? true : undefined,
-        skipped: sizeBytes ? { reason, sizeBytes } : { reason },
+        skipped: { reason },
     };
 }
 
@@ -487,7 +482,7 @@ for (let i = 0; i < 12; i++) {
 
 // skipped entries
 files.push(buildSkipped("assets/logo-v2.png", "binary"));
-files.push(buildSkipped("infra/terraform/state.tfvars", "too-large", 5_000_000));
+files.push(buildSkipped("infra/terraform/state.tfvars", "too-large"));
 files.push(buildSkipped("scripts/mode-only-change.sh", "no-hunks"));
 
 const totalChanged = files.reduce((n, f) => n + f.additions + f.deletions, 0);
@@ -499,7 +494,6 @@ const payload: DiffPayload = {
     repoRoot: "/example/xl-repo",
     branch: "perf-test",
     head: "deadbeef0123456789abcdef0123456789abcdef",
-    generatedAt: "2026-05-19T00:00:00.000Z",
     files,
 };
 

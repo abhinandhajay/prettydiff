@@ -3,31 +3,23 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { serve, type ServerType } from "@hono/node-server";
+import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type Context } from "hono";
 
 import { CommentStore } from "./commentStore.js";
-import {
-    canonicalRepoRoot,
-    getBranch,
-    getDiffFile,
-    getDiffPayload,
-    getDiffPayloadForFiles,
-} from "./git.js";
-import { createValidatedComment, stampStale } from "./review.js";
+import { canonicalRepoRoot, getBranch, getDiffFile, getDiffPayload } from "./git.js";
+import { createValidatedComment } from "./review.js";
+import { reviewSnapshot } from "./reviewSnapshot.js";
 
 import type { HubRegistry } from "./registry.js";
 import type {
-    CommentSnapshot,
+    ClientRequest,
     DiffPayload,
-    HeartbeatRequest,
     HubIdentity,
     HubReposResponse,
     RegisterRequest,
     RegisterResponse,
-    RepoInfo,
-    UnregisterRequest,
 } from "./types.js";
 import type { Socket } from "node:net";
 
@@ -43,20 +35,13 @@ export interface StartedServer {
     close: () => Promise<void>;
 }
 
-export interface ServerOptions {
+interface ServerOptions {
     port: number;
     version: string;
     hubId: string;
     registry: HubRegistry;
     commentStore?: CommentStore;
     webRoot?: string;
-}
-
-function rejectNonJsonMutation(c: Context): Response | null {
-    if (!(c.req.header("content-type") ?? "").includes("application/json")) {
-        return c.json({ error: "expected application/json" }, 415);
-    }
-    return null;
 }
 
 function diffOptions(c: Context) {
@@ -119,6 +104,15 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
         await next();
     });
 
+    // CSRF guard: browsers send a CORS preflight before a cross-site JSON request.
+    app.use("/api/*", async (c, next) => {
+        const reads = c.req.method === "GET" || c.req.method === "HEAD";
+        if (!reads && !(c.req.header("content-type") ?? "").includes("application/json")) {
+            return c.json({ error: "expected application/json" }, 415);
+        }
+        await next();
+    });
+
     app.get("/api/hub", (c) => {
         return c.json({ app: "prettydiff", version, hubId } satisfies HubIdentity);
     });
@@ -134,8 +128,6 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     });
 
     app.post("/api/hub/register", async (c) => {
-        const rejected = rejectNonJsonMutation(c);
-        if (rejected) return rejected;
         const body = await readJson<RegisterRequest>(c);
         if (typeof body?.repoRoot !== "string" || typeof body.clientId !== "string") {
             return c.json({ error: "invalid request" }, 400);
@@ -147,9 +139,7 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     });
 
     app.post("/api/hub/heartbeat", async (c) => {
-        const rejected = rejectNonJsonMutation(c);
-        if (rejected) return rejected;
-        const body = await readJson<HeartbeatRequest>(c);
+        const body = await readJson<ClientRequest>(c);
         if (typeof body?.repoId !== "string" || typeof body.clientId !== "string") {
             return c.json({ error: "invalid request" }, 400);
         }
@@ -160,9 +150,7 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     });
 
     app.post("/api/hub/unregister", async (c) => {
-        const rejected = rejectNonJsonMutation(c);
-        if (rejected) return rejected;
-        const body = await readJson<UnregisterRequest>(c);
+        const body = await readJson<ClientRequest>(c);
         if (typeof body?.repoId !== "string" || typeof body.clientId !== "string") {
             return c.json({ error: "invalid request" }, 400);
         }
@@ -171,37 +159,19 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     });
 
     app.get("/api/diff", async (c) => {
-        const repoRoot = registry.resolveRepoRoot(c.req.query("repo"));
-        if (!repoRoot) return c.json({ error: "unknown repo" }, 404);
-        const payload = await getDiffPayload(repoRoot, diffOptions(c));
+        const repo = registry.resolveRepo(c.req.query("repo"));
+        if (!repo) return c.json({ error: "unknown repo" }, 404);
+        const payload = await getDiffPayload(repo.repoRoot, diffOptions(c));
         if (!payload) return c.json({ error: "not a git repository" }, 500);
         return c.json(payload);
     });
-
-    const resolveReviewFile = async (c: Context, filePath: string) => {
-        const repo = registry.resolveRepo(c.req.query("repo"));
-        if (!repo) return null;
-        const file = await getDiffFile(repo.repoRoot, filePath, diffOptions(c));
-        return { repo, file };
-    };
-
-    const reviewSnapshot = async (c: Context, repo: RepoInfo, snapshot: CommentSnapshot) => {
-        const filePaths = Object.keys(snapshot.comments);
-        if (!filePaths.length) return { snapshot, payload: undefined };
-        const payload = await getDiffPayloadForFiles(repo.repoRoot, filePaths, diffOptions(c));
-        if (payload === null) throw new Error("not a git repository");
-        return {
-            snapshot: { ...snapshot, comments: stampStale(snapshot.comments, payload.files) },
-            payload,
-        };
-    };
 
     app.get("/api/comments", async (c) => {
         const repo = registry.resolveRepo(c.req.query("repo"));
         if (!repo) return c.json({ error: "unknown repo" }, 404);
         try {
             const snapshot = await comments.get(repo.id, repo.repoRoot);
-            const reviewed = await reviewSnapshot(c, repo, snapshot);
+            const reviewed = await reviewSnapshot(repo.repoRoot, snapshot, diffOptions(c));
             const { payload } = reviewed;
             const etag = commentEtag(snapshot.revision, payload);
             if (c.req.header("if-none-match") === etag) return new Response(null, { status: 304 });
@@ -213,8 +183,6 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     });
 
     app.post("/api/comments/import", async (c) => {
-        const rejected = rejectNonJsonMutation(c);
-        if (rejected) return rejected;
         const repo = registry.resolveRepo(c.req.query("repo"));
         if (!repo) return c.json({ error: "unknown repo" }, 404);
         const body = await readJson<{ comments?: Record<string, unknown[]> }>(c);
@@ -222,15 +190,13 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
             return c.json({ error: "invalid request" }, 400);
         try {
             const snapshot = await comments.import(repo.id, repo.repoRoot, body.comments as never);
-            return c.json((await reviewSnapshot(c, repo, snapshot)).snapshot);
+            return c.json((await reviewSnapshot(repo.repoRoot, snapshot, diffOptions(c))).snapshot);
         } catch (error) {
             return c.json({ error: (error as Error).message }, 500);
         }
     });
 
     app.post("/api/comments", async (c) => {
-        const rejected = rejectNonJsonMutation(c);
-        if (rejected) return rejected;
         const body = await readJson<{
             id?: string;
             filePath?: string;
@@ -248,10 +214,11 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
         ) {
             return c.json({ error: "invalid request" }, 400);
         }
-        const review = await resolveReviewFile(c, body.filePath);
-        if (!review) return c.json({ error: "unknown repo" }, 404);
+        const repo = registry.resolveRepo(c.req.query("repo"));
+        if (!repo) return c.json({ error: "unknown repo" }, 404);
+        const file = await getDiffFile(repo.repoRoot, body.filePath, diffOptions(c));
         try {
-            const comment = createValidatedComment(review.file, {
+            const comment = createValidatedComment(file, {
                 ...body,
                 filePath: body.filePath,
                 side: body.side,
@@ -260,9 +227,9 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
                 body: body.body,
                 author: { kind: "user" },
             });
-            const snapshot = await comments.create(review.repo.id, review.repo.repoRoot, comment);
+            const snapshot = await comments.create(repo.id, repo.repoRoot, comment);
             return c.json({
-                ...(await reviewSnapshot(c, review.repo, snapshot)).snapshot,
+                ...(await reviewSnapshot(repo.repoRoot, snapshot, diffOptions(c))).snapshot,
                 comment,
             });
         } catch (error) {
@@ -271,8 +238,6 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     });
 
     app.patch("/api/comments/:id", async (c) => {
-        const rejected = rejectNonJsonMutation(c);
-        if (rejected) return rejected;
         const repo = registry.resolveRepo(c.req.query("repo"));
         if (!repo) return c.json({ error: "unknown repo" }, 404);
         const body = await readJson<{ body?: string }>(c);
@@ -285,31 +250,24 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
                 c.req.param("id"),
                 body.body.trim(),
             );
-            return c.json((await reviewSnapshot(c, repo, snapshot)).snapshot);
+            return c.json((await reviewSnapshot(repo.repoRoot, snapshot, diffOptions(c))).snapshot);
         } catch (error) {
             return c.json({ error: (error as Error).message }, 404);
         }
     });
 
     app.delete("/api/comments/:id", async (c) => {
-        const rejected = rejectNonJsonMutation(c);
-        if (rejected) return rejected;
         const repo = registry.resolveRepo(c.req.query("repo"));
         if (!repo) return c.json({ error: "unknown repo" }, 404);
         try {
             const snapshot = await comments.delete(repo.id, repo.repoRoot, c.req.param("id"));
-            return c.json((await reviewSnapshot(c, repo, snapshot)).snapshot);
+            return c.json((await reviewSnapshot(repo.repoRoot, snapshot, diffOptions(c))).snapshot);
         } catch (error) {
             return c.json({ error: (error as Error).message }, 404);
         }
     });
 
-    app.use(
-        "/assets/*",
-        serveStatic({
-            root: path.relative(process.cwd(), webRoot) || ".",
-        }),
-    );
+    app.use("/assets/*", serveStatic({ root: webRoot }));
 
     app.get("*", async (c) => {
         try {
@@ -321,44 +279,34 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     });
 
     return new Promise((resolve, reject) => {
-        const prune = setInterval(() => registry.prune(), PRUNE_INTERVAL_MS);
-        prune.unref();
-        const onError = (err: Error) => {
-            clearInterval(prune);
-            reject(err);
-        };
-        let server: ServerType;
         const sockets = new Set<Socket>();
-        try {
-            server = serve(
-                { fetch: app.fetch, port, hostname: "127.0.0.1" },
-                ({ port: actualPort }) => {
-                    server.off("error", onError);
-                    resolve({
-                        url: `http://127.0.0.1:${actualPort}`,
-                        port: actualPort,
-                        close: async () => {
-                            clearInterval(prune);
-                            for (const socket of sockets) socket.destroy();
-                            await new Promise<void>((res) => {
-                                server.close(() => res());
-                                if ("closeAllConnections" in server) {
-                                    server.closeAllConnections();
-                                }
-                                setTimeout(res, 250).unref();
-                            });
-                        },
-                    });
-                },
-            );
-            server.on("connection", (socket: Socket) => {
-                sockets.add(socket);
-                socket.once("close", () => sockets.delete(socket));
-            });
-        } catch (err) {
-            onError(err as Error);
-            return;
-        }
-        server.once("error", onError);
+        const server = serve(
+            { fetch: app.fetch, port, hostname: "127.0.0.1" },
+            ({ port: actualPort }) => {
+                server.off("error", reject);
+                const prune = setInterval(() => registry.prune(), PRUNE_INTERVAL_MS);
+                prune.unref();
+                resolve({
+                    url: `http://127.0.0.1:${actualPort}`,
+                    port: actualPort,
+                    close: async () => {
+                        clearInterval(prune);
+                        for (const socket of sockets) socket.destroy();
+                        await new Promise<void>((res) => {
+                            server.close(() => res());
+                            if ("closeAllConnections" in server) {
+                                server.closeAllConnections();
+                            }
+                            setTimeout(res, 250).unref();
+                        });
+                    },
+                });
+            },
+        );
+        server.on("connection", (socket: Socket) => {
+            sockets.add(socket);
+            socket.once("close", () => sockets.delete(socket));
+        });
+        server.once("error", reject);
     });
 }

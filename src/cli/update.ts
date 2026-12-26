@@ -4,15 +4,13 @@ const PACKAGE_NAME = "@abhinandhajay/prettydiff";
 const REGISTRY_URL = `https://registry.npmjs.org/${encodeURIComponent(PACKAGE_NAME)}/latest`;
 const TIMEOUT_MS = 1500;
 
-export type Installer = "bun" | "pnpm" | "yarn" | "npm";
+type Installer = "bun" | "pnpm" | "yarn" | "npm";
 
 export async function checkForUpdate(currentVersion: string): Promise<string | null> {
     if (isEnvTrue(process.env.PRETTYDIFF_NO_UPDATE_CHECK)) return null;
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
-        const res = await fetch(REGISTRY_URL, { signal: controller.signal });
+        const res = await fetch(REGISTRY_URL, { signal: AbortSignal.timeout(TIMEOUT_MS) });
         if (!res.ok) return null;
         const body = (await res.json()) as { version?: unknown };
         const latest = typeof body.version === "string" ? body.version : null;
@@ -20,8 +18,6 @@ export async function checkForUpdate(currentVersion: string): Promise<string | n
         return isNewer(latest, currentVersion) ? latest : null;
     } catch {
         return null;
-    } finally {
-        clearTimeout(timer);
     }
 }
 
