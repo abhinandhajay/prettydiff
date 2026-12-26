@@ -179,7 +179,7 @@ export function DiffViewer({
     const [isReloading, setIsReloading] = useState(false);
     const [viewMode, setViewMode] = usePersistedState<ViewMode>("prettydiff:view", "unified");
     const [wrap, setWrap] = usePersistedState<boolean>("prettydiff:wrap", false);
-    const [target, setTarget] = usePersistedState<"working-tree" | "branch">(
+    const [savedTarget, setTarget] = usePersistedState<"working-tree" | "branch">(
         storageKey(repoId, "target"),
         "working-tree",
     );
@@ -187,6 +187,7 @@ export function DiffViewer({
         storageKey(repoId, "targetRef"),
         null,
     );
+    const target = savedTarget === "branch" && !targetRef ? "working-tree" : savedTarget;
     const [includeWorkingTree, setIncludeWorkingTree] = usePersistedState<boolean>(
         storageKey(repoId, "includeWorkingTree"),
         true,
@@ -339,14 +340,9 @@ export function DiffViewer({
         [leftPanelOpen, setLeftPanelOpen, setLeftPanelSize],
     );
 
-    useEffect(() => {
-        if (target === "branch" && !targetRef) setTarget("working-tree");
-    }, [setTarget, target, targetRef]);
-
     const loadDiff = useCallback(
         (mode: "initial" | "reload") => {
             const loadId = ++loadIdRef.current;
-            const requestTarget = target === "branch" && !targetRef ? "working-tree" : target;
             if (mode === "reload") {
                 setIsReloading(true);
             } else {
@@ -357,7 +353,7 @@ export function DiffViewer({
                 setStagedDiffCardCount(EAGER_DIFF_CARD_COUNT);
                 setLargeDiffHint(null);
             }
-            fetchDiff({ target: requestTarget, targetRef, includeWorkingTree, repoId })
+            fetchDiff({ target, targetRef, includeWorkingTree, repoId })
                 .then(async (p) => {
                     if (loadId !== loadIdRef.current) return;
                     const renderMeta = buildRenderMeta(p.files);
