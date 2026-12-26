@@ -174,13 +174,6 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
         return c.json(payload);
     });
 
-    const resolveReviewFile = async (c: Context, filePath: string) => {
-        const repo = registry.resolveRepo(c.req.query("repo"));
-        if (!repo) return null;
-        const file = await getDiffFile(repo.repoRoot, filePath, diffOptions(c));
-        return { repo, file };
-    };
-
     const reviewSnapshot = async (c: Context, repo: RepoInfo, snapshot: CommentSnapshot) => {
         const filePaths = Object.keys(snapshot.comments);
         if (!filePaths.length) return { snapshot, payload: undefined };
@@ -240,10 +233,11 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
         ) {
             return c.json({ error: "invalid request" }, 400);
         }
-        const review = await resolveReviewFile(c, body.filePath);
-        if (!review) return c.json({ error: "unknown repo" }, 404);
+        const repo = registry.resolveRepo(c.req.query("repo"));
+        if (!repo) return c.json({ error: "unknown repo" }, 404);
+        const file = await getDiffFile(repo.repoRoot, body.filePath, diffOptions(c));
         try {
-            const comment = createValidatedComment(review.file, {
+            const comment = createValidatedComment(file, {
                 ...body,
                 filePath: body.filePath,
                 side: body.side,
@@ -252,9 +246,9 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
                 body: body.body,
                 author: { kind: "user" },
             });
-            const snapshot = await comments.create(review.repo.id, review.repo.repoRoot, comment);
+            const snapshot = await comments.create(repo.id, repo.repoRoot, comment);
             return c.json({
-                ...(await reviewSnapshot(c, review.repo, snapshot)).snapshot,
+                ...(await reviewSnapshot(c, repo, snapshot)).snapshot,
                 comment,
             });
         } catch (error) {
