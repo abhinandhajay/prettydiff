@@ -327,13 +327,27 @@ describe("hub server", () => {
         expect(res.status).toBe(403);
     });
 
-    test("mutating endpoints reject non-JSON content types", async () => {
-        const res = await fetch(`${base}/api/hub/register`, {
-            method: "POST",
-            headers: { "content-type": "text/plain" },
-            body: JSON.stringify({ repoRoot: otherRoot, clientId: "c9" }),
-        });
-        expect(res.status).toBe(415);
+    test.each([
+        ["POST", "/api/hub/register"],
+        ["POST", "/api/hub/heartbeat"],
+        ["POST", "/api/hub/unregister"],
+        ["POST", "/api/comments/import"],
+        ["POST", "/api/comments"],
+        ["PATCH", "/api/comments/some-id"],
+        ["DELETE", "/api/comments/some-id"],
+        ["POST", "/api/not-a-route"],
+    ])("%s %s rejects non-JSON content types", async (method, route) => {
+        for (const type of ["text/plain", "application/x-www-form-urlencoded", undefined]) {
+            const res = await fetch(base + route, {
+                method,
+                headers: type ? { "content-type": type } : {},
+                body: new TextEncoder().encode(
+                    JSON.stringify({ repoRoot: otherRoot, clientId: "c9" }),
+                ),
+            });
+            expect(res.status).toBe(415);
+            expect(await res.json()).toEqual({ error: "expected application/json" });
+        }
     });
 
     test("/api/diff without repo serves the hub repo", async () => {

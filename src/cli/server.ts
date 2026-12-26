@@ -52,13 +52,6 @@ export interface ServerOptions {
     webRoot?: string;
 }
 
-function rejectNonJsonMutation(c: Context): Response | null {
-    if (!(c.req.header("content-type") ?? "").includes("application/json")) {
-        return c.json({ error: "expected application/json" }, 415);
-    }
-    return null;
-}
-
 function diffOptions(c: Context) {
     const target =
         c.req.query("target") === "branch" ? ("branch" as const) : ("working-tree" as const);
@@ -119,6 +112,15 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
         await next();
     });
 
+    // CSRF guard: browsers send a CORS preflight before a cross-site JSON request.
+    app.use("/api/*", async (c, next) => {
+        const reads = c.req.method === "GET" || c.req.method === "HEAD";
+        if (!reads && !(c.req.header("content-type") ?? "").includes("application/json")) {
+            return c.json({ error: "expected application/json" }, 415);
+        }
+        await next();
+    });
+
     app.get("/api/hub", (c) => {
         return c.json({ app: "prettydiff", version, hubId } satisfies HubIdentity);
     });
@@ -134,8 +136,6 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     });
 
     app.post("/api/hub/register", async (c) => {
-        const rejected = rejectNonJsonMutation(c);
-        if (rejected) return rejected;
         const body = await readJson<RegisterRequest>(c);
         if (typeof body?.repoRoot !== "string" || typeof body.clientId !== "string") {
             return c.json({ error: "invalid request" }, 400);
@@ -147,8 +147,6 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     });
 
     app.post("/api/hub/heartbeat", async (c) => {
-        const rejected = rejectNonJsonMutation(c);
-        if (rejected) return rejected;
         const body = await readJson<HeartbeatRequest>(c);
         if (typeof body?.repoId !== "string" || typeof body.clientId !== "string") {
             return c.json({ error: "invalid request" }, 400);
@@ -160,8 +158,6 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     });
 
     app.post("/api/hub/unregister", async (c) => {
-        const rejected = rejectNonJsonMutation(c);
-        if (rejected) return rejected;
         const body = await readJson<UnregisterRequest>(c);
         if (typeof body?.repoId !== "string" || typeof body.clientId !== "string") {
             return c.json({ error: "invalid request" }, 400);
@@ -213,8 +209,6 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     });
 
     app.post("/api/comments/import", async (c) => {
-        const rejected = rejectNonJsonMutation(c);
-        if (rejected) return rejected;
         const repo = registry.resolveRepo(c.req.query("repo"));
         if (!repo) return c.json({ error: "unknown repo" }, 404);
         const body = await readJson<{ comments?: Record<string, unknown[]> }>(c);
@@ -229,8 +223,6 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     });
 
     app.post("/api/comments", async (c) => {
-        const rejected = rejectNonJsonMutation(c);
-        if (rejected) return rejected;
         const body = await readJson<{
             id?: string;
             filePath?: string;
@@ -271,8 +263,6 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     });
 
     app.patch("/api/comments/:id", async (c) => {
-        const rejected = rejectNonJsonMutation(c);
-        if (rejected) return rejected;
         const repo = registry.resolveRepo(c.req.query("repo"));
         if (!repo) return c.json({ error: "unknown repo" }, 404);
         const body = await readJson<{ body?: string }>(c);
@@ -292,8 +282,6 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     });
 
     app.delete("/api/comments/:id", async (c) => {
-        const rejected = rejectNonJsonMutation(c);
-        if (rejected) return rejected;
         const repo = registry.resolveRepo(c.req.query("repo"));
         if (!repo) return c.json({ error: "unknown repo" }, 404);
         try {
