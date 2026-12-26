@@ -18,6 +18,7 @@ A refined local web viewer for your Git changes. Run `prettydiff` inside any Git
 - Agent-authored comments with visible attribution
 - Comments sidebar with jump-to-line navigation and AI-ready copy
 - Reload, line-wrap, and expand/collapse controls
+- By default, one shared server for every repo you run it in, with a repository switcher in the header
 - Detects modified, added, deleted, renamed, and untracked files
 - Zero config — runs in any Git repo
 
@@ -51,10 +52,11 @@ Options:
 | ----------------- | --------------------------------------------------------------------- |
 | `--port <n>`      | Preferred port (default: `3177`, then auto-selected in `39400-39499`) |
 | `--no-open`       | Don't open the browser automatically                                  |
+| `--standalone`    | Start a separate server instead of attaching to a running one         |
 | `--version`, `-v` | Print version and exit                                                |
 | `--help`, `-h`    | Print help and exit                                                   |
 
-`Ctrl-C` shuts down the server.
+`Ctrl-C` quits. A shared server keeps running while other instances are attached to it.
 
 ## Shared comment CLI
 
@@ -104,7 +106,7 @@ Use `?fixture=empty` for the no-changes state and `?fixture=xl` for the large-di
 
 To try the dev build against a real repo, run `bun run build`, then from inside that repo run `node /path/to/prettydiff/dist/cli/bin.js`. This leaves any globally-installed `prettydiff` untouched.
 
-Alternatively, run `bun link` once to put the dev build on your PATH as `prettydiff` — convenient for full-time development, but it shadows any globally-installed version until you `bun unlink @abhinandhajay/prettydiff`.
+Alternatively, run `bun link` once to put the dev build on your PATH as `prettydiff` — convenient for full-time development, but it shadows any globally-installed version until you run `bun unlink` inside the prettydiff checkout. If the global version came from `bun add -g`, reinstall it afterwards.
 
 ### Scripts
 
@@ -112,11 +114,13 @@ Alternatively, run `bun link` once to put the dev build on your PATH as `prettyd
 | ---------------------- | ------------------------------------------------------ |
 | `bun run dev`          | Vite dev server for the web viewer with sample fixture |
 | `bun run build:web`    | Build the web viewer bundle                            |
+| `bun run build:cli`    | Compile the CLI                                        |
 | `bun run build`        | Full build: web bundle + CLI compilation               |
 | `bun run start`        | Run the compiled CLI (`node dist/cli/bin.js`)          |
 | `bun test`             | Run the test suite                                     |
 | `bun run typecheck`    | Type-check the CLI, web viewer, and tests              |
 | `bun run lint`         | Run Oxlint                                             |
+| `bun run lint:fix`     | Run Oxlint and apply its fixes                         |
 | `bun run format`       | Format all code with Oxfmt                             |
 | `bun run format:check` | Check formatting without writing changes               |
 
