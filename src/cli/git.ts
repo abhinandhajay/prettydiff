@@ -7,7 +7,6 @@ import parseDiffLib from "parse-diff";
 import type { BranchRef, DiffOptions, DiffPayload, ParsedFile, FileStatus } from "./types.js";
 
 const NULL_DEVICE = process.platform === "win32" ? "NUL" : "/dev/null";
-const MAX_UNTRACKED_BYTES = 512 * 1024;
 const MAX_CONTENT_BYTES = 512 * 1024;
 
 function run(
@@ -255,10 +254,7 @@ async function getUntrackedFiles(cwd: string, filePaths?: string[]): Promise<str
     return paths.split("\0").filter(Boolean);
 }
 
-async function synthesizeUntrackedPatch(
-    cwd: string,
-    relPath: string,
-): Promise<{ patch: string; tooLarge?: boolean }> {
+async function loadUntrackedFile(cwd: string, relPath: string): Promise<ParsedFile[]> {
     const abs = path.join(cwd, relPath);
     let size = 0;
     try {
@@ -268,40 +264,34 @@ async function synthesizeUntrackedPatch(
             const target = await readlink(abs, "utf8");
             const lines = target.split("\n");
             if (target.endsWith("\n")) lines.pop();
-            return {
-                patch: normalizeLineEndings(
-                    [
-                        `diff --git ${quoteGitPath(`a/${relPath}`)} ${quoteGitPath(`b/${relPath}`)}`,
-                        "new file mode 120000",
-                        "--- /dev/null",
-                        `+++ ${quoteGitPath(`b/${relPath}`)}`,
-                        `@@ -0,0 +1,${lines.length} @@`,
-                        ...lines.map((line) => `+${line}`),
-                        ...(target.endsWith("\n") ? [] : ["\\ No newline at end of file"]),
-                        "",
-                    ].join("\n"),
-                ),
-            };
+            const patch = [
+                `diff --git ${quoteGitPath(`a/${relPath}`)} ${quoteGitPath(`b/${relPath}`)}`,
+                "new file mode 120000",
+                "--- /dev/null",
+                `+++ ${quoteGitPath(`b/${relPath}`)}`,
+                `@@ -0,0 +1,${lines.length} @@`,
+                ...lines.map((line) => `+${line}`),
+                ...(target.endsWith("\n") ? [] : ["\\ No newline at end of file"]),
+                "",
+            ].join("\n");
+            return parseFileBlock(normalizeLineEndings(patch), true);
         }
         size = s.size;
     } catch {
-        return { patch: "" };
+        return [];
     }
 
-    if (size > MAX_UNTRACKED_BYTES) {
-        // Placeholder hunk keeps the file visible in the payload; the caller
-        // marks it too-large and clears the patch before serving.
-        const kb = Math.round(size / 1024);
-        const patch = [
-            `diff --git ${quoteGitPath(`a/${relPath}`)} ${quoteGitPath(`b/${relPath}`)}`,
-            `new file mode 100644`,
-            `--- /dev/null`,
-            `+++ ${quoteGitPath(`b/${relPath}`)}`,
-            `@@ -0,0 +1,1 @@`,
-            `+[prettydiff: file skipped — ${kb} KB exceeds 512 KB limit]`,
-            "",
-        ].join("\n");
-        return { patch, tooLarge: true };
+    if (size > MAX_CONTENT_BYTES) {
+        return [
+            {
+                path: relPath,
+                status: "untracked",
+                additions: 0,
+                deletions: 0,
+                rawPatch: "",
+                skipped: { reason: "too-large" },
+            },
+        ];
     }
 
     const patch = await run(
@@ -320,7 +310,7 @@ async function synthesizeUntrackedPatch(
         cwd,
         [0, 1],
     );
-    return { patch: normalizeLineEndings(patch) };
+    return parseFileBlock(normalizeLineEndings(patch), true);
 }
 
 function splitCombinedPatch(combined: string): string[] {
@@ -398,18 +388,6 @@ function parseGitPatch(block: string): parseDiffLib.File[] {
     return parsed;
 }
 
-function getPatchPaths(patch: string): Set<string> {
-    const paths = new Set<string>();
-    for (const block of splitCombinedPatch(patch)) {
-        for (const parsed of parseGitPatch(block)) {
-            const { path: filePath, oldPath } = normalizePath(parsed);
-            paths.add(filePath);
-            if (oldPath) paths.add(oldPath);
-        }
-    }
-    return paths;
-}
-
 function inferStatus(parsed: parseDiffLib.File, isUntracked: boolean): FileStatus {
     if (isUntracked) return "untracked";
     if (parsed.new) return "added";
@@ -436,6 +414,29 @@ function normalizePath(parsed: parseDiffLib.File): {
     if (parsed.new && to) return { path: to };
     if (from && to && from !== to) return { path: to, oldPath: from };
     return { path: to ?? from ?? "(unknown)" };
+}
+
+function parseFileBlock(block: string, isUntracked: boolean): ParsedFile[] {
+    const isBinary = /^Binary files .* differ$/m.test(block);
+    return parseGitPatch(block).map((parsed) => {
+        const { path: filePath, oldPath } = normalizePath(parsed);
+        const hasHunks = (parsed.chunks?.length ?? 0) > 0;
+        const skipped: ParsedFile["skipped"] = isBinary
+            ? { reason: "binary" }
+            : !hasHunks
+              ? { reason: "no-hunks" }
+              : undefined;
+        return {
+            path: filePath,
+            oldPath,
+            status: inferStatus(parsed, isUntracked),
+            additions: parsed.additions ?? 0,
+            deletions: parsed.deletions ?? 0,
+            rawPatch: skipped ? "" : block,
+            ...(isBinary ? { binary: true } : {}),
+            skipped,
+        };
+    });
 }
 
 async function isCommit(cwd: string, ref: string): Promise<boolean> {
@@ -539,58 +540,16 @@ async function buildDiffPayload(
         minimalMetadata ? Promise.resolve([]) : getBranches(repoRoot, branch),
     ]);
 
-    const trackedPaths = getPatchPaths(trackedPatch);
-    const synthesized = await Promise.all(
+    const trackedFiles = splitCombinedPatch(trackedPatch).flatMap((block) =>
+        parseFileBlock(block, false),
+    );
+    const trackedPaths = new Set(trackedFiles.flatMap((file) => [file.path, file.oldPath]));
+    const untrackedFiles = await Promise.all(
         untrackedList
             .filter((rel) => !trackedPaths.has(rel))
-            .map(async (rel) => ({
-                rel,
-                ...(await synthesizeUntrackedPatch(repoRoot, rel)),
-            })),
+            .map((rel) => loadUntrackedFile(repoRoot, rel)),
     );
-    const untrackedPaths = new Set<string>();
-    const oversizedPaths = new Set<string>();
-    const untrackedPatches: string[] = [];
-    for (const { rel, patch, tooLarge } of synthesized) {
-        if (patch) {
-            untrackedPaths.add(rel);
-            if (tooLarge) oversizedPaths.add(rel);
-            untrackedPatches.push(patch);
-        }
-    }
-
-    const combined = [trackedPatch, ...untrackedPatches].filter((s) => s && s.trim()).join("\n");
-
-    const fileBlocks = splitCombinedPatch(combined);
-
-    const files: ParsedFile[] = [];
-    for (const block of fileBlocks) {
-        const parsedArr = parseGitPatch(block);
-        const isBinary = /^Binary files .* differ$/m.test(block);
-        for (const p of parsedArr) {
-            const { path: filePath, oldPath } = normalizePath(p);
-            const isUntracked = untrackedPaths.has(filePath);
-            const status = inferStatus(p, isUntracked);
-            const hasHunks = (p.chunks?.length ?? 0) > 0;
-            const skipped: ParsedFile["skipped"] = isBinary
-                ? { reason: "binary" }
-                : oversizedPaths.has(filePath)
-                  ? { reason: "too-large" }
-                  : !hasHunks
-                    ? { reason: "no-hunks" }
-                    : undefined;
-            files.push({
-                path: filePath,
-                oldPath,
-                status,
-                additions: p.additions ?? 0,
-                deletions: p.deletions ?? 0,
-                rawPatch: skipped ? "" : block,
-                ...(isBinary ? { binary: true } : {}),
-                ...(skipped ? { skipped } : {}),
-            });
-        }
-    }
+    const files = [...trackedFiles, ...untrackedFiles.flat()];
 
     await Promise.all(
         files.map(async (file) => {

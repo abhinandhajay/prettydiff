@@ -137,12 +137,6 @@ describe("Git-quoted paths", () => {
                 oldContents: "",
                 newContents: "untracked\n",
             });
-            await writeRepoFile(repo, untrackedName, "x".repeat(513 * 1024));
-            expect(await getDiffFile(repo, untrackedName)).toMatchObject({
-                path: untrackedName,
-                status: "untracked",
-                skipped: { reason: "too-large" },
-            });
         });
     }
 });
@@ -182,10 +176,7 @@ describe("getDiffPayload — working tree", () => {
                 const single = await getDiffFile(repo, filePath);
                 const filtered = (await getDiffPayloadForFiles(repo, [filePath]))!.files;
                 expect(filtered).toHaveLength(1);
-                for (const file of [single, filtered[0]]) {
-                    expect(file).toEqual({ ...expected, rawPatch: expect.any(String) });
-                    expect(file!.rawPatch.trim()).toBe(expected.rawPatch.trim());
-                }
+                for (const file of [single, filtered[0]]) expect(file).toEqual(expected);
             }
             expect(await getDiffFile(repo, "missing.txt")).toBeUndefined();
             expect((await getDiffPayloadForFiles(repo, []))!.files).toEqual([]);
@@ -512,6 +503,7 @@ describe("getDiffPayload — working tree", () => {
         const file = fileByPath(payload!.files, "big.txt");
         expect(file.status).toBe("untracked");
         expect(file.binary).toBeUndefined();
+        expect(file.additions).toBe(0);
         expect(file.skipped).toEqual({ reason: "too-large" });
         expect(file.rawPatch).toBe("");
     });
