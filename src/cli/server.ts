@@ -8,25 +8,18 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type Context } from "hono";
 
 import { CommentStore } from "./commentStore.js";
-import {
-    canonicalRepoRoot,
-    getBranch,
-    getDiffFile,
-    getDiffPayload,
-    getDiffPayloadForFiles,
-} from "./git.js";
-import { createValidatedComment, stampStale } from "./review.js";
+import { canonicalRepoRoot, getBranch, getDiffFile, getDiffPayload } from "./git.js";
+import { createValidatedComment } from "./review.js";
+import { reviewSnapshot } from "./reviewSnapshot.js";
 
 import type { HubRegistry } from "./registry.js";
 import type {
     ClientRequest,
-    CommentSnapshot,
     DiffPayload,
     HubIdentity,
     HubReposResponse,
     RegisterRequest,
     RegisterResponse,
-    RepoInfo,
 } from "./types.js";
 import type { Socket } from "node:net";
 
@@ -173,23 +166,12 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
         return c.json(payload);
     });
 
-    const reviewSnapshot = async (c: Context, repo: RepoInfo, snapshot: CommentSnapshot) => {
-        const filePaths = Object.keys(snapshot.comments);
-        if (!filePaths.length) return { snapshot, payload: undefined };
-        const payload = await getDiffPayloadForFiles(repo.repoRoot, filePaths, diffOptions(c));
-        if (payload === null) throw new Error("not a git repository");
-        return {
-            snapshot: { ...snapshot, comments: stampStale(snapshot.comments, payload.files) },
-            payload,
-        };
-    };
-
     app.get("/api/comments", async (c) => {
         const repo = registry.resolveRepo(c.req.query("repo"));
         if (!repo) return c.json({ error: "unknown repo" }, 404);
         try {
             const snapshot = await comments.get(repo.id, repo.repoRoot);
-            const reviewed = await reviewSnapshot(c, repo, snapshot);
+            const reviewed = await reviewSnapshot(repo.repoRoot, snapshot, diffOptions(c));
             const { payload } = reviewed;
             const etag = commentEtag(snapshot.revision, payload);
             if (c.req.header("if-none-match") === etag) return new Response(null, { status: 304 });
@@ -208,7 +190,7 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
             return c.json({ error: "invalid request" }, 400);
         try {
             const snapshot = await comments.import(repo.id, repo.repoRoot, body.comments as never);
-            return c.json((await reviewSnapshot(c, repo, snapshot)).snapshot);
+            return c.json((await reviewSnapshot(repo.repoRoot, snapshot, diffOptions(c))).snapshot);
         } catch (error) {
             return c.json({ error: (error as Error).message }, 500);
         }
@@ -247,7 +229,7 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
             });
             const snapshot = await comments.create(repo.id, repo.repoRoot, comment);
             return c.json({
-                ...(await reviewSnapshot(c, repo, snapshot)).snapshot,
+                ...(await reviewSnapshot(repo.repoRoot, snapshot, diffOptions(c))).snapshot,
                 comment,
             });
         } catch (error) {
@@ -268,7 +250,7 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
                 c.req.param("id"),
                 body.body.trim(),
             );
-            return c.json((await reviewSnapshot(c, repo, snapshot)).snapshot);
+            return c.json((await reviewSnapshot(repo.repoRoot, snapshot, diffOptions(c))).snapshot);
         } catch (error) {
             return c.json({ error: (error as Error).message }, 404);
         }
@@ -279,7 +261,7 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
         if (!repo) return c.json({ error: "unknown repo" }, 404);
         try {
             const snapshot = await comments.delete(repo.id, repo.repoRoot, c.req.param("id"));
-            return c.json((await reviewSnapshot(c, repo, snapshot)).snapshot);
+            return c.json((await reviewSnapshot(repo.repoRoot, snapshot, diffOptions(c))).snapshot);
         } catch (error) {
             return c.json({ error: (error as Error).message }, 404);
         }

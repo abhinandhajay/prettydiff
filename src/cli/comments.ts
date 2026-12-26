@@ -1,9 +1,10 @@
 import mri from "mri";
 
 import { CommentStore } from "./commentStore.js";
-import { canonicalRepoRoot, getDiffFile, getDiffPayloadForFiles } from "./git.js";
+import { canonicalRepoRoot, getDiffFile } from "./git.js";
 import { repoIdFor } from "./registry.js";
-import { createValidatedComment, stampStale } from "./review.js";
+import { createValidatedComment } from "./review.js";
+import { reviewSnapshot } from "./reviewSnapshot.js";
 
 import type { DiffOptions } from "./types.js";
 
@@ -285,17 +286,7 @@ export async function runCommentsCommand(argv: string[], io: CommandIo): Promise
         const comments = io.commentStore ?? new CommentStore();
         if (command === "list") {
             const snapshot = await comments.get(repoId, repoRoot);
-            const filePaths = Object.keys(snapshot.comments);
-            const payload = filePaths.length
-                ? await getDiffPayloadForFiles(repoRoot, filePaths, target)
-                : undefined;
-            if (payload === null) throw new Error("not a git repository");
-            return writeJson(io, {
-                ...snapshot,
-                comments: payload
-                    ? stampStale(snapshot.comments, payload.files)
-                    : snapshot.comments,
-            });
+            return writeJson(io, (await reviewSnapshot(repoRoot, snapshot, target)).snapshot);
         }
         if (command === "add") {
             const file = await getDiffFile(repoRoot, args.file, target);
