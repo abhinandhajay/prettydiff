@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { serve, type ServerType } from "@hono/node-server";
+import { serve } from "@hono/node-server";
 import { serveStatic } from "@hono/node-server/serve-static";
 import { Hono, type Context } from "hono";
 
@@ -309,44 +309,34 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     });
 
     return new Promise((resolve, reject) => {
-        const prune = setInterval(() => registry.prune(), PRUNE_INTERVAL_MS);
-        prune.unref();
-        const onError = (err: Error) => {
-            clearInterval(prune);
-            reject(err);
-        };
-        let server: ServerType;
         const sockets = new Set<Socket>();
-        try {
-            server = serve(
-                { fetch: app.fetch, port, hostname: "127.0.0.1" },
-                ({ port: actualPort }) => {
-                    server.off("error", onError);
-                    resolve({
-                        url: `http://127.0.0.1:${actualPort}`,
-                        port: actualPort,
-                        close: async () => {
-                            clearInterval(prune);
-                            for (const socket of sockets) socket.destroy();
-                            await new Promise<void>((res) => {
-                                server.close(() => res());
-                                if ("closeAllConnections" in server) {
-                                    server.closeAllConnections();
-                                }
-                                setTimeout(res, 250).unref();
-                            });
-                        },
-                    });
-                },
-            );
-            server.on("connection", (socket: Socket) => {
-                sockets.add(socket);
-                socket.once("close", () => sockets.delete(socket));
-            });
-        } catch (err) {
-            onError(err as Error);
-            return;
-        }
-        server.once("error", onError);
+        const server = serve(
+            { fetch: app.fetch, port, hostname: "127.0.0.1" },
+            ({ port: actualPort }) => {
+                server.off("error", reject);
+                const prune = setInterval(() => registry.prune(), PRUNE_INTERVAL_MS);
+                prune.unref();
+                resolve({
+                    url: `http://127.0.0.1:${actualPort}`,
+                    port: actualPort,
+                    close: async () => {
+                        clearInterval(prune);
+                        for (const socket of sockets) socket.destroy();
+                        await new Promise<void>((res) => {
+                            server.close(() => res());
+                            if ("closeAllConnections" in server) {
+                                server.closeAllConnections();
+                            }
+                            setTimeout(res, 250).unref();
+                        });
+                    },
+                });
+            },
+        );
+        server.on("connection", (socket: Socket) => {
+            sockets.add(socket);
+            socket.once("close", () => sockets.delete(socket));
+        });
+        server.once("error", reject);
     });
 }
