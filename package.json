@@ -39,6 +39,7 @@
         "prepublishOnly": "bun run build",
         "start": "node dist/cli/bin.js",
         "test": "bun test",
+        "typecheck": "tsc -p tsconfig.json --noEmit",
         "lint": "oxlint .",
         "lint:fix": "oxlint --fix .",
         "format": "oxfmt --write .",

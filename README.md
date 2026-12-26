@@ -115,6 +115,7 @@ Alternatively, run `bun link` once to put the dev build on your PATH as `prettyd
 | `bun run build`        | Full build: web bundle + CLI compilation               |
 | `bun run start`        | Run the compiled CLI (`node dist/cli/bin.js`)          |
 | `bun test`             | Run the test suite                                     |
+| `bun run typecheck`    | Type-check the CLI, web viewer, and tests              |
 | `bun run lint`         | Run Oxlint                                             |
 | `bun run format`       | Format all code with Oxfmt                             |
 | `bun run format:check` | Check formatting without writing changes               |
