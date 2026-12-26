@@ -150,12 +150,6 @@ function FileCardImpl({
 }: Props) {
     const { dir, base } = splitPath(file.path);
     const [renderPass, setRenderPass] = useState(0);
-    const renderPassScope = `${file.path}\0${viewMode}\0${wrap}`;
-    const [prevRenderPassScope, setPrevRenderPassScope] = useState(renderPassScope);
-    if (prevRenderPassScope !== renderPassScope) {
-        setPrevRenderPassScope(renderPassScope);
-        setRenderPass(0);
-    }
     const renderRafRef = useRef<number | null>(null);
 
     const refreshDiffRender = useCallback(() => {
@@ -365,7 +359,6 @@ function FileCardImpl({
                                 <SkippedPreview reason={file.skipped.reason} />
                             ) : (
                                 <DiffErrorBoundary
-                                    key={file.path}
                                     fallback={<SkippedPreview reason="render-error" />}
                                     onError={markRenderComplete}
                                 >
