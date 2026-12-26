@@ -13,8 +13,6 @@ import type { DiffPayload, FileStatus, ParsedFile } from "../src/cli/types";
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
 
-// Deterministic random helpers
-
 // Tiny deterministic PRNG (mulberry32) — stable output across runs.
 function rng(seed: number): () => number {
     let s = seed >>> 0;
@@ -30,8 +28,6 @@ function rng(seed: number): () => number {
 const rand = rng(0xc0ffee);
 const pick = <T>(arr: readonly T[]): T => arr[Math.floor(rand() * arr.length)]!;
 const randInt = (min: number, max: number) => min + Math.floor(rand() * (max - min + 1));
-
-// Synthetic file paths and source lines
 
 const EXTS = [
     "ts",
@@ -308,8 +304,6 @@ function nextSha(): string {
     return shortSha(shaCounter);
 }
 
-// File-status builders
-
 function buildModified(path: string, ext: Ext, hunkCount: number): ParsedFile {
     const hunks: HunkSpec[] = [];
     let oldPos = randInt(1, 30);
@@ -438,29 +432,23 @@ function buildSkipped(path: string, reason: "binary" | "too-large" | "no-hunks")
     };
 }
 
-// Payload assembly
-
 const files: ParsedFile[] = [];
 
-// 5 added files, larger
 for (let i = 0; i < 5; i++) {
     const { path, ext } = uniquePath();
     files.push(buildAdded(path, ext, randInt(80, 600)));
 }
 
-// 25 modified files
 for (let i = 0; i < 25; i++) {
     const { path, ext } = uniquePath();
     files.push(buildModified(path, ext, randInt(3, 12)));
 }
 
-// 5 deleted files
 for (let i = 0; i < 5; i++) {
     const { path, ext } = uniquePath();
     files.push(buildDeleted(path, ext, randInt(10, 80)));
 }
 
-// 3 renamed files
 for (let i = 0; i < 3; i++) {
     const { path: newPath, ext } = uniquePath();
     const { path: oldPath } = uniquePath();
@@ -471,13 +459,11 @@ for (let i = 0; i < 3; i++) {
     }
 }
 
-// 12 untracked files
 for (let i = 0; i < 12; i++) {
     const { path, ext } = uniquePath();
     files.push(buildUntracked(path, ext, randInt(40, 200)));
 }
 
-// skipped entries
 files.push(buildSkipped("assets/logo-v2.png", "binary"));
 files.push(buildSkipped("infra/terraform/state.tfvars", "too-large"));
 files.push(buildSkipped("scripts/mode-only-change.sh", "no-hunks"));
