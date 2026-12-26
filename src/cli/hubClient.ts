@@ -40,27 +40,29 @@ function isAddrInUse(err: unknown): boolean {
     return (err as { code?: string })?.code === "EADDRINUSE";
 }
 
-async function fetchWithTimeout(
-    url: string,
-    init: RequestInit,
-    timeoutMs: number,
-): Promise<Response> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-        return await fetch(url, { ...init, signal: controller.signal });
-    } finally {
-        clearTimeout(timer);
-    }
-}
-
 function hubUrl(port: number, pathname: string): string {
     return `http://127.0.0.1:${port}${pathname}`;
 }
 
+function postHub(
+    port: number,
+    pathname: string,
+    body: unknown,
+    timeoutMs: number,
+): Promise<Response> {
+    return fetch(hubUrl(port, pathname), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+    });
+}
+
 export async function probeHub(port: number, timeoutMs: number): Promise<HubIdentity | null> {
     try {
-        const res = await fetchWithTimeout(hubUrl(port, "/api/hub"), {}, timeoutMs);
+        const res = await fetch(hubUrl(port, "/api/hub"), {
+            signal: AbortSignal.timeout(timeoutMs),
+        });
         if (!res.ok) return null;
         const body = (await res.json()) as HubIdentity;
         return body?.app === "prettydiff" ? body : null;
@@ -100,15 +102,7 @@ export async function registerWithHub(
     timeoutMs: number,
 ): Promise<RegisterResponse | null> {
     try {
-        const res = await fetchWithTimeout(
-            hubUrl(port, "/api/hub/register"),
-            {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({ repoRoot, clientId }),
-            },
-            timeoutMs,
-        );
+        const res = await postHub(port, "/api/hub/register", { repoRoot, clientId }, timeoutMs);
         if (!res.ok) return null;
         return (await res.json()) as RegisterResponse;
     } catch {
@@ -123,15 +117,7 @@ export async function sendHeartbeat(
     timeoutMs: number,
 ): Promise<HeartbeatResult> {
     try {
-        const res = await fetchWithTimeout(
-            hubUrl(port, "/api/hub/heartbeat"),
-            {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({ repoId, clientId }),
-            },
-            timeoutMs,
-        );
+        const res = await postHub(port, "/api/hub/heartbeat", { repoId, clientId }, timeoutMs);
         if (res.ok) return "ok";
         if (res.status === 404) return "unknown";
         return "timeout";
@@ -147,15 +133,7 @@ export async function unregisterFromHub(
     timeoutMs: number,
 ): Promise<void> {
     try {
-        await fetchWithTimeout(
-            hubUrl(port, "/api/hub/unregister"),
-            {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({ repoId, clientId }),
-            },
-            timeoutMs,
-        );
+        await postHub(port, "/api/hub/unregister", { repoId, clientId }, timeoutMs);
     } catch {
         // best-effort — the hub prunes stale clients anyway
     }
