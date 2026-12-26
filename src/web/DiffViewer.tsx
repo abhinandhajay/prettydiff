@@ -160,8 +160,8 @@ interface DiffViewerProps {
     reconnecting: boolean;
 }
 
-// Per-repo state gets keys scoped by repo id; without an id (single-repo
-// fallback against an old server) the legacy unscoped keys apply.
+// Per-repo state gets keys scoped by repo id. There is no id while the repo
+// list is unavailable, so the unscoped keys apply.
 function storageKey(repoId: string | undefined, name: string): string {
     return repoId ? `prettydiff:${repoId}:${name}` : `prettydiff:${name}`;
 }
@@ -179,7 +179,7 @@ export function DiffViewer({
     const [isReloading, setIsReloading] = useState(false);
     const [viewMode, setViewMode] = usePersistedState<ViewMode>("prettydiff:view", "unified");
     const [wrap, setWrap] = usePersistedState<boolean>("prettydiff:wrap", false);
-    const [target, setTarget] = usePersistedState<"working-tree" | "branch">(
+    const [savedTarget, setTarget] = usePersistedState<"working-tree" | "branch">(
         storageKey(repoId, "target"),
         "working-tree",
     );
@@ -187,6 +187,7 @@ export function DiffViewer({
         storageKey(repoId, "targetRef"),
         null,
     );
+    const target = savedTarget === "branch" && !targetRef ? "working-tree" : savedTarget;
     const [includeWorkingTree, setIncludeWorkingTree] = usePersistedState<boolean>(
         storageKey(repoId, "includeWorkingTree"),
         true,
@@ -215,10 +216,6 @@ export function DiffViewer({
         "prettydiff:left-panel-size",
         DEFAULT_LEFT_PANEL_WIDTH,
     );
-    const effectiveLeftPanelSize =
-        leftPanelSize < MIN_LEFT_PANEL_WIDTH || leftPanelSize > MAX_LEFT_PANEL_WIDTH
-            ? DEFAULT_LEFT_PANEL_WIDTH
-            : leftPanelSize;
     const [selectedCommentIds, setSelectedCommentIds] = useState<Set<string>>(new Set());
     const knownCommentsRef = useRef<{ scope: string; ids: Set<string> } | null>(null);
     const [activeDraft, setActiveDraft] = useState<DraftLine | null>(null);
@@ -244,13 +241,8 @@ export function DiffViewer({
     // flag mid-drag would re-register the panel and freeze the gesture. Reopen width
     // is restored imperatively via resize() in setReviewPanelOpen instead.
     const [panelDefaultSize] = useState(() =>
-        leftPanelOpen ? `${effectiveLeftPanelSize}px` : `${COLLAPSED_LEFT_PANEL_WIDTH}px`,
+        leftPanelOpen ? `${leftPanelSize}px` : `${COLLAPSED_LEFT_PANEL_WIDTH}px`,
     );
-
-    const commentsRef = useRef(comments);
-    useEffect(() => {
-        commentsRef.current = comments;
-    }, [comments]);
 
     const commentSelectionScope = `${repoId ?? ""}\0${target}\0${targetRef ?? ""}\0${includeWorkingTree}`;
     useEffect(() => {
@@ -285,13 +277,13 @@ export function DiffViewer({
             }, 340);
             window.requestAnimationFrame(() => {
                 if (open) {
-                    leftPanelRef.current?.resize(`${effectiveLeftPanelSize}px`);
+                    leftPanelRef.current?.resize(`${leftPanelSize}px`);
                 } else {
                     leftPanelRef.current?.collapse();
                 }
             });
         },
-        [effectiveLeftPanelSize, setLeftPanelOpen],
+        [leftPanelSize, setLeftPanelOpen],
     );
 
     useEffect(
@@ -301,54 +293,47 @@ export function DiffViewer({
         [],
     );
 
-    const startClosedPanelResize = useCallback(
-        (event: React.PointerEvent<HTMLButtonElement>) => {
-            if (leftPanelOpen) return;
-            closedPanelDragActiveRef.current = true;
+    const startClosedPanelResize = (event: React.PointerEvent<HTMLButtonElement>) => {
+        if (leftPanelOpen) return;
+        closedPanelDragActiveRef.current = true;
 
-            const applySize = (clientX: number) => {
-                const nextSize = clampLeftPanelWidth(clientX);
-                setLeftPanelSize(nextSize);
-                leftPanelRef.current?.resize(`${nextSize}px`);
-            };
-            const startSize = clampLeftPanelWidth(event.clientX);
+        const applySize = (clientX: number) => {
+            const nextSize = clampLeftPanelWidth(clientX);
+            setLeftPanelSize(nextSize);
+            leftPanelRef.current?.resize(`${nextSize}px`);
+        };
+        const startSize = clampLeftPanelWidth(event.clientX);
 
-            event.preventDefault();
-            flushSync(() => {
-                setLeftPanelSize(startSize);
-                setLeftPanelOpen(true);
-            });
-            window.requestAnimationFrame(() => {
-                leftPanelRef.current?.resize(`${startSize}px`);
-            });
+        event.preventDefault();
+        flushSync(() => {
+            setLeftPanelSize(startSize);
+            setLeftPanelOpen(true);
+        });
+        window.requestAnimationFrame(() => {
+            leftPanelRef.current?.resize(`${startSize}px`);
+        });
 
-            const handlePointerMove = (moveEvent: PointerEvent) => {
-                applySize(moveEvent.clientX);
-            };
-            const stopResize = () => {
-                closedPanelDragActiveRef.current = false;
-                window.removeEventListener("pointermove", handlePointerMove);
-                window.removeEventListener("pointerup", stopResize);
-                window.removeEventListener("pointercancel", stopResize);
-            };
+        const handlePointerMove = (moveEvent: PointerEvent) => {
+            applySize(moveEvent.clientX);
+        };
+        const stopResize = () => {
+            closedPanelDragActiveRef.current = false;
+            window.removeEventListener("pointermove", handlePointerMove);
+            window.removeEventListener("pointerup", stopResize);
+            window.removeEventListener("pointercancel", stopResize);
+        };
 
-            window.addEventListener("pointermove", handlePointerMove);
-            window.addEventListener("pointerup", stopResize);
-            window.addEventListener("pointercancel", stopResize);
-        },
-        [leftPanelOpen, setLeftPanelOpen, setLeftPanelSize],
-    );
-
-    useEffect(() => {
-        if (target === "branch" && !targetRef) setTarget("working-tree");
-    }, [setTarget, target, targetRef]);
+        window.addEventListener("pointermove", handlePointerMove);
+        window.addEventListener("pointerup", stopResize);
+        window.addEventListener("pointercancel", stopResize);
+    };
 
     const loadDiff = useCallback(
         (mode: "initial" | "reload") => {
             const loadId = ++loadIdRef.current;
-            const requestTarget = target === "branch" && !targetRef ? "working-tree" : target;
-            if (mode === "reload") setIsReloading(true);
-            if (mode === "initial") {
+            if (mode === "reload") {
+                setIsReloading(true);
+            } else {
                 setError(null);
                 setIsReloading(false);
                 setInitialLoadPending(true);
@@ -356,27 +341,24 @@ export function DiffViewer({
                 setStagedDiffCardCount(EAGER_DIFF_CARD_COUNT);
                 setLargeDiffHint(null);
             }
-            fetchDiff({ target: requestTarget, targetRef, includeWorkingTree, repoId })
+            fetchDiff({ target, targetRef, includeWorkingTree, repoId })
                 .then(async (p) => {
                     if (loadId !== loadIdRef.current) return;
                     const renderMeta = buildRenderMeta(p.files);
-                    if (mode === "initial") {
-                        if (shouldShowLargeDiffHint(renderMeta.totalLines)) {
-                            // flushSync commits the hint immediately; double
-                            // rAF guarantees a paint cycle happens before the
-                            // mount blocks the main thread, so the user sees
-                            // the message rather than just the generic spinner.
-                            flushSync(() => {
-                                setLargeDiffHint({
-                                    files: p.files.length,
-                                    lines: renderMeta.totalLines,
-                                });
+                    if (mode === "initial" && shouldShowLargeDiffHint(renderMeta.totalLines)) {
+                        // flushSync commits the hint immediately; double
+                        // rAF guarantees a paint cycle happens before the
+                        // mount blocks the main thread, so the user sees
+                        // the message rather than just the generic spinner.
+                        flushSync(() => {
+                            setLargeDiffHint({
+                                files: p.files.length,
+                                lines: renderMeta.totalLines,
                             });
-                            await yieldForPaint();
-                            if (loadId !== loadIdRef.current) return;
-                        }
+                        });
+                        await yieldForPaint();
+                        if (loadId !== loadIdRef.current) return;
                     }
-                    if (loadId !== loadIdRef.current) return;
                     setError(null);
                     setPayload(p);
                     refreshComments().catch(() => {});
@@ -393,20 +375,9 @@ export function DiffViewer({
                             ),
                     );
                     if (mode === "initial") {
-                        setOpenMap(Object.fromEntries(p.files.map((f) => [f.path, true])));
-                        if (p.files[0]) setActivePath(p.files[0].path);
-                    } else {
-                        const present = new Set(p.files.map((f) => f.path));
-                        setOpenMap((prev) =>
-                            Object.fromEntries(
-                                p.files.map((f) => [f.path, ownValue(prev, f.path) ?? true]),
-                            ),
-                        );
-                        setActivePath((prev) =>
-                            prev && present.has(prev) ? prev : (p.files[0]?.path ?? null),
-                        );
+                        setOpenMap({});
+                        setInitialLoadPending(false);
                     }
-                    if (mode === "initial") setInitialLoadPending(false);
                 })
                 .catch((e) => {
                     if (loadId !== loadIdRef.current) return;
@@ -456,16 +427,6 @@ export function DiffViewer({
     const setOpen = useCallback((path: string, open: boolean) => {
         setOpenMap((m) => ({ ...m, [path]: open }));
     }, []);
-
-    const expandAll = useCallback(() => {
-        if (!payload) return;
-        setOpenMap(Object.fromEntries(payload.files.map((f) => [f.path, true])));
-    }, [payload]);
-
-    const collapseAll = useCallback(() => {
-        if (!payload) return;
-        setOpenMap(Object.fromEntries(payload.files.map((f) => [f.path, false])));
-    }, [payload]);
 
     const fileScrollCancelRef = useRef<(() => void) | null>(null);
     const scrollToFile = useCallback((path: string) => {
@@ -521,24 +482,11 @@ export function DiffViewer({
     const sortedFiles = useMemo(() => (payload ? sortFilesForTree(payload.files) : []), [payload]);
     const shouldStageDiffPreload = shouldShowLargeDiffHint(fileRenderMeta.totalLines);
     const eagerDiffCardCount = shouldStageDiffPreload ? stagedDiffCardCount : sortedFiles.length;
-    const initialFilePaths = useMemo(
-        () => sortedFiles.slice(0, EAGER_DIFF_CARD_COUNT).map((file) => file.path),
-        [sortedFiles],
-    );
-    const completedInitialFileCount = initialFilePaths.reduce(
-        (count, path) => count + (completedFilePaths.has(path) ? 1 : 0),
-        0,
-    );
-
-    const allExpanded = useMemo(
-        () => (payload ? payload.files.every((f) => ownValue(openMap, f.path) ?? true) : true),
-        [payload, openMap],
-    );
-
-    const totalCommentCount = useMemo(
-        () => Object.values(comments).reduce((n, list) => n + list.length, 0),
-        [comments],
-    );
+    const initialFilesReady = sortedFiles
+        .slice(0, EAGER_DIFF_CARD_COUNT)
+        .every((file) => completedFilePaths.has(file.path));
+    const allExpanded = sortedFiles.every((f) => ownValue(openMap, f.path) ?? true);
+    const totalCommentCount = allCommentIds(comments, true).length;
 
     const markFileRenderComplete = useCallback((path: string) => {
         setCompletedFilePaths((completed) => {
@@ -549,10 +497,6 @@ export function DiffViewer({
         });
     }, []);
 
-    const requestDraft = useCallback((draft: DraftLine) => {
-        setActiveDraft(draft);
-    }, []);
-
     const cancelDraft = useCallback(() => {
         setActiveDraft(null);
     }, []);
@@ -560,10 +504,7 @@ export function DiffViewer({
     const saveDraft = useCallback(
         (body: string) => {
             if (!activeDraft) return;
-            const trimmed = body.trim();
-            if (!trimmed) return;
-            const comment = createComment(activeDraft, trimmed);
-            setSelectedCommentIds((selected) => new Set(selected).add(comment.id));
+            createComment(activeDraft, body);
             setActiveDraft(null);
             setReviewPanelOpen(true);
             setLeftPanelTab("comments");
@@ -581,12 +522,6 @@ export function DiffViewer({
     const deleteComment = useCallback(
         (id: string) => {
             removeStoredComment(id).catch(() => {});
-            setSelectedCommentIds((selected) => {
-                if (!selected.has(id)) return selected;
-                const next = new Set(selected);
-                next.delete(id);
-                return next;
-            });
         },
         [removeStoredComment],
     );
@@ -600,21 +535,18 @@ export function DiffViewer({
         });
     }, []);
 
-    const toggleFileSelection = useCallback(
-        (filePath: string, select: boolean) => {
-            const list = commentsForPath(comments, filePath);
-            setSelectedCommentIds((prev) => {
-                const next = new Set(prev);
-                for (const c of list) {
-                    if (c.stale) continue;
-                    if (select) next.add(c.id);
-                    else next.delete(c.id);
-                }
-                return next;
-            });
-        },
-        [comments],
-    );
+    const toggleFileSelection = (filePath: string, select: boolean) => {
+        const list = commentsForPath(comments, filePath);
+        setSelectedCommentIds((prev) => {
+            const next = new Set(prev);
+            for (const c of list) {
+                if (c.stale) continue;
+                if (select) next.add(c.id);
+                else next.delete(c.id);
+            }
+            return next;
+        });
+    };
 
     const copySelected = useCallback(() => {
         if (!payload) return;
@@ -635,18 +567,14 @@ export function DiffViewer({
 
     const clearScrollTarget = useCallback(() => setScrollToCommentId(null), []);
 
-    const jumpToDiffComment = useCallback((id: string) => {
-        let filePath: string | null = null;
-        for (const [path, list] of Object.entries(commentsRef.current)) {
-            if (list.some((c) => c.id === id)) {
-                filePath = path;
-                break;
-            }
-        }
+    const jumpToDiffComment = (id: string) => {
+        const filePath = Object.keys(comments).find((path) =>
+            comments[path].some((c) => c.id === id),
+        );
         if (!filePath) return;
-        setOpenMap((m) => (m[filePath!] ? m : { ...m, [filePath!]: true }));
+        setOpen(filePath, true);
         setDiffFlashCommentId(id);
-    }, []);
+    };
 
     useEffect(() => {
         if (!diffFlashCommentId) return;
@@ -678,16 +606,10 @@ export function DiffViewer({
             setMountReady(true);
             return;
         }
-        if (completedInitialFileCount < initialFilePaths.length) return;
+        if (!initialFilesReady) return;
         setMountReady(true);
         setLargeDiffHint(null);
-    }, [
-        payload,
-        initialLoadPending,
-        largeDiffHint,
-        completedInitialFileCount,
-        initialFilePaths.length,
-    ]);
+    }, [payload, initialLoadPending, largeDiffHint, initialFilesReady]);
 
     useEffect(() => {
         if (!payload || !shouldStageDiffPreload) return;
@@ -707,9 +629,7 @@ export function DiffViewer({
         if (list.some((c) => !c.stale && commentKey(c) === k)) {
             // oxlint-disable-next-line react/set-state-in-effect -- reacts to polled comment snapshots; the draft must stay cleared if that comment is later deleted
             setActiveDraft(null);
-            return;
         }
-        setOpenMap((m) => (m[activeDraft.filePath] ? m : { ...m, [activeDraft.filePath]: true }));
     }, [comments, activeDraft]);
 
     if (error) {
@@ -748,7 +668,7 @@ export function DiffViewer({
                             estimatedHeight={meta?.estimatedHeight ?? ESTIMATED_DIFF_HEADER_HEIGHT}
                             eager={index < eagerDiffCardCount}
                             activeDraft={activeDraft?.filePath === f.path ? activeDraft : null}
-                            onRequestDraft={requestDraft}
+                            onRequestDraft={setActiveDraft}
                             onCancelDraft={cancelDraft}
                             onSaveDraft={saveDraft}
                             onFocusComment={focusComment}
@@ -806,8 +726,10 @@ export function DiffViewer({
                 onViewModeChange={setViewMode}
                 wrap={wrap}
                 onWrapChange={setWrap}
-                onExpandAll={expandAll}
-                onCollapseAll={collapseAll}
+                onExpandAll={() => setOpenMap({})}
+                onCollapseAll={() =>
+                    setOpenMap(Object.fromEntries(payload.files.map((f) => [f.path, false])))
+                }
                 allExpanded={allExpanded}
                 onReload={reload}
                 isReloading={isReloading}
@@ -852,9 +774,8 @@ export function DiffViewer({
                     >
                         {leftPanelOpen ? (
                             <ReviewSidebar
-                                open={leftPanelOpen}
                                 activeTab={leftPanelTab}
-                                onOpenChange={setReviewPanelOpen}
+                                onCollapse={() => setReviewPanelOpen(false)}
                                 onTabChange={setLeftPanelTab}
                                 files={sortedFiles}
                                 activePath={activePath}

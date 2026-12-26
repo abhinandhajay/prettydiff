@@ -12,7 +12,7 @@ interface Props {
 
 // A diff can delete `link` and add `link/a.ts`. The tree rejects a file and a
 // folder that share a path, so the file's row gets a label of its own.
-function buildTreePaths(files: ParsedFile[]): { treePaths: Map<string, string>; dirs: string[] } {
+function buildTreePaths(files: ParsedFile[]): Map<string, string> {
     const dirs = new Set<string>();
     for (const { path } of files) {
         for (let idx = path.indexOf("/"); idx !== -1; idx = path.indexOf("/", idx + 1)) {
@@ -27,11 +27,11 @@ function buildTreePaths(files: ParsedFile[]): { treePaths: Map<string, string>; 
         taken.add(treePath);
         treePaths.set(path, treePath);
     }
-    return { treePaths, dirs: [...dirs] };
+    return treePaths;
 }
 
 export function FileTreePanelContent({ files, activePath, onScrollTo }: Props) {
-    const { treePaths, dirs: dirPaths } = useMemo(() => buildTreePaths(files), [files]);
+    const treePaths = useMemo(() => buildTreePaths(files), [files]);
     const { paths, gitStatus, counts, totalAdd, totalDel } = useMemo(() => {
         const paths: string[] = [];
         const gitStatus: { path: string; status: ParsedFile["status"] }[] = [];
@@ -53,12 +53,6 @@ export function FileTreePanelContent({ files, activePath, onScrollTo }: Props) {
     const addPct = totalChanged === 0 ? 0 : (totalAdd / totalChanged) * 100;
     const delPct = totalChanged === 0 ? 0 : (totalDel / totalChanged) * 100;
 
-    const pathsKey = useMemo(() => paths.join("\n"), [paths]);
-    const gitKey = useMemo(
-        () => gitStatus.map((g) => `${g.path}:${g.status}`).join("\n"),
-        [gitStatus],
-    );
-
     const onScrollToRef = useRef(onScrollTo);
     useEffect(() => {
         onScrollToRef.current = onScrollTo;
@@ -74,8 +68,6 @@ export function FileTreePanelContent({ files, activePath, onScrollTo }: Props) {
         initialExpansion: "open",
         gitStatus,
         flattenEmptyDirectories: true,
-        dragAndDrop: false,
-        renaming: false,
         onSelectionChange: (selected) => {
             const last = selected[selected.length - 1];
             if (!last) return;
@@ -87,29 +79,20 @@ export function FileTreePanelContent({ files, activePath, onScrollTo }: Props) {
 
     // useFileTree builds the model once and never reacts to prop changes, so on
     // reload we push the new working-tree state into the existing model. Reset
-    // the paths only when the file set changes (re-opening directories so the
-    // tree stays expanded); a status-only change just updates git status and
-    // keeps the current expansion.
-    const treeSyncRef = useRef<{ paths: string; git: string } | null>(null);
+    // the paths only when the file set changes, because a reset re-opens every
+    // directory.
+    const syncedPathsRef = useRef(paths);
     useEffect(() => {
-        const prev = treeSyncRef.current;
-        treeSyncRef.current = { paths: pathsKey, git: gitKey };
-        if (!prev) return;
-        if (prev.paths !== pathsKey) {
-            model.resetPaths(paths, { initialExpandedPaths: dirPaths });
-            model.setGitStatus(gitStatus);
-        } else if (prev.git !== gitKey) {
-            model.setGitStatus(gitStatus);
-        }
-    }, [model, pathsKey, gitKey, paths, gitStatus, dirPaths]);
+        if (syncedPathsRef.current.join("\n") !== paths.join("\n")) model.resetPaths(paths);
+        syncedPathsRef.current = paths;
+        model.setGitStatus(gitStatus);
+    }, [model, paths, gitStatus]);
 
     const activeTreePath = activePath && treePaths.get(activePath);
     const activeStyleRef = useRef<HTMLStyleElement | null>(null);
     useEffect(() => {
-        let cancelled = false;
         let raf = 0;
         const apply = () => {
-            if (cancelled) return;
             const host = model.getFileTreeContainer();
             const shadow = host?.shadowRoot;
             if (!shadow) {
@@ -157,17 +140,9 @@ export function FileTreePanelContent({ files, activePath, onScrollTo }: Props) {
         };
         apply();
         return () => {
-            cancelled = true;
             if (raf) window.cancelAnimationFrame(raf);
         };
     }, [model, activeTreePath]);
-    useEffect(
-        () => () => {
-            activeStyleRef.current?.remove();
-            activeStyleRef.current = null;
-        },
-        [],
-    );
 
     return (
         <>

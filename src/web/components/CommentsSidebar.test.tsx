@@ -40,11 +40,7 @@ interface Handlers {
     unmount: () => void;
 }
 
-function setup(overrides: {
-    comments?: CommentMap;
-    totalCount?: number;
-    selectedIds?: Set<string>;
-}): Handlers {
+function setup(overrides: { comments?: CommentMap; selectedIds?: Set<string> }): Handlers {
     const handlers: Handlers = {
         toggled: [],
         fileToggles: [],
@@ -57,7 +53,6 @@ function setup(overrides: {
     const view = render(
         <CommentsPanelContent
             comments={overrides.comments ?? comments}
-            totalCount={overrides.totalCount ?? 4}
             selectedIds={overrides.selectedIds ?? new Set()}
             onToggleSelected={(id) => handlers.toggled.push(id)}
             onToggleFile={(path, select) => handlers.fileToggles.push([path, select])}
@@ -75,7 +70,7 @@ function setup(overrides: {
 
 describe("CommentsPanelContent", () => {
     test("shows the empty state when there are no comments", () => {
-        setup({ comments: {}, totalCount: 0 });
+        setup({ comments: {} });
         expect(screen.getByText("Hover a line, tap +, leave a note.")).toBeInTheDocument();
     });
 
@@ -119,7 +114,6 @@ describe("CommentsPanelContent", () => {
     test("file with only stale comments has a disabled header checkbox", () => {
         setup({
             comments: { "c.ts": [makeComment({ id: "c1", filePath: "c.ts", stale: true })] },
-            totalCount: 1,
         });
         expect(screen.getByLabelText("Select all comments in c.ts")).toBeDisabled();
     });
@@ -196,7 +190,6 @@ describe("CommentsPanelContent", () => {
                     }),
                 ],
             },
-            totalCount: 1,
         });
         expect(screen.getByText("Codex")).toBeInTheDocument();
     });

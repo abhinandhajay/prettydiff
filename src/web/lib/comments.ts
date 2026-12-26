@@ -20,13 +20,7 @@ export const lineTypeAccent: Record<CommentLineType, { rail: string; text: strin
     "context-expanded": { rail: "bg-muted-foreground/30", text: "text-muted-foreground" },
 };
 
-export interface CommentLocation {
-    filePath: string;
-    side: CommentSide;
-    lineNumber: number;
-}
-
-export function commentKey(loc: CommentLocation): string {
+export function commentKey(loc: Pick<DiffComment, "filePath" | "side" | "lineNumber">): string {
     return `${loc.filePath}::${loc.side}::${loc.lineNumber}`;
 }
 
@@ -57,9 +51,7 @@ export interface PatchLineIndex {
 const EMPTY_COMMENT_LIST: DiffComment[] = [];
 
 export function commentsForPath(comments: CommentMap, filePath: string): DiffComment[] {
-    return Object.hasOwn(comments, filePath)
-        ? (comments[filePath] ?? EMPTY_COMMENT_LIST)
-        : EMPTY_COMMENT_LIST;
+    return Object.hasOwn(comments, filePath) ? comments[filePath] : EMPTY_COMMENT_LIST;
 }
 
 interface PatchScan {
@@ -206,7 +198,7 @@ function langFromPath(path: string): string {
     const dot = base.lastIndexOf(".");
     if (dot < 0) return "";
     const extension = base.slice(dot + 1).toLowerCase();
-    return Object.hasOwn(EXT_TO_LANG, extension) ? (EXT_TO_LANG[extension] ?? "") : "";
+    return Object.hasOwn(EXT_TO_LANG, extension) ? EXT_TO_LANG[extension] : "";
 }
 
 function sideLabel(side: CommentSide, lineType: DiffComment["lineType"]): string {
@@ -221,14 +213,6 @@ export function formatCommentsForCopy(
     comments: CommentMap,
     payload: Pick<DiffPayload, "repoRoot" | "branch" | "head">,
 ): string {
-    const selectedByFile: Array<{ path: string; items: DiffComment[] }> = [];
-    for (const [path, list] of Object.entries(comments)) {
-        const items = list
-            .filter((c) => selectedIds.has(c.id) && !c.stale)
-            .sort((a, b) => a.lineNumber - b.lineNumber);
-        if (items.length > 0) selectedByFile.push({ path, items });
-    }
-
     const repoName = repoBasename(payload.repoRoot);
     const head = payload.head ? payload.head.slice(0, 7) : "";
 
@@ -240,12 +224,11 @@ export function formatCommentsForCopy(
         "",
     ];
 
-    if (selectedByFile.length === 0) {
-        lines.push("_No comments selected._", "");
-        return lines.join("\n");
-    }
-
-    for (const { path, items } of selectedByFile) {
+    for (const [path, list] of Object.entries(comments)) {
+        const items = list
+            .filter((c) => selectedIds.has(c.id) && !c.stale)
+            .sort((a, b) => a.lineNumber - b.lineNumber);
+        if (items.length === 0) continue;
         lines.push(`## ${path}`, "");
         const lang = langFromPath(path);
         for (const c of items) {

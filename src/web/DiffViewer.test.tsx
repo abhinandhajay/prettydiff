@@ -125,6 +125,20 @@ test("ignores an outstanding failure after unmount", async () => {
     expect(unknownRepos).toBe(0);
 });
 
+test("loads the working tree once when a saved branch target has no ref", async () => {
+    localStorage.setItem("prettydiff:target", '"branch"');
+    const urls: string[] = [];
+    globalThis.fetch = (async (input) => {
+        const url = String(input);
+        if (!url.startsWith("/api/diff")) return json({ revision: 0, comments: {} });
+        urls.push(url);
+        return json(payload);
+    }) as typeof fetch;
+    render(<DiffViewer {...props} />);
+    await screen.findByText("No changes");
+    expect(urls).toEqual(["/api/diff?target=working-tree"]);
+});
+
 async function largeDiffPrepared() {
     await screen.findByText("Preparing large diff");
     await waitForElementToBeRemoved(() => screen.queryByText("Preparing large diff"), {

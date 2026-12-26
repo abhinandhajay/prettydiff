@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { cn } from "@/lib/utils";
 import { Files, MessageSquare, PanelLeftClose, PanelLeftOpen } from "lucide-react";
-import { useMemo } from "react";
 
 import type { CommentMap, ParsedFile } from "@/lib/types";
 import type * as React from "react";
@@ -13,9 +12,8 @@ import type * as React from "react";
 export type ReviewSidebarTab = "changes" | "comments";
 
 interface Props {
-    open: boolean;
     activeTab: ReviewSidebarTab;
-    onOpenChange: (open: boolean) => void;
+    onCollapse: () => void;
     onTabChange: (tab: ReviewSidebarTab) => void;
     files: ParsedFile[];
     activePath: string | null;
@@ -46,17 +44,8 @@ export function CollapsedReviewRail({
     onOpen,
     onResizeStart,
 }: CollapsedReviewRailProps) {
-    const totals = useMemo(
-        () =>
-            files.reduce(
-                (acc, file) => ({
-                    additions: acc.additions + file.additions,
-                    deletions: acc.deletions + file.deletions,
-                }),
-                { additions: 0, deletions: 0 },
-            ),
-        [files],
-    );
+    const additions = files.reduce((n, file) => n + file.additions, 0);
+    const deletions = files.reduce((n, file) => n + file.deletions, 0);
 
     return (
         <aside className="bg-sidebar text-sidebar-foreground border-sidebar-border relative flex h-full w-[52px] flex-col items-center overflow-hidden border-r">
@@ -92,12 +81,10 @@ export function CollapsedReviewRail({
                 </div>
                 <div
                     className="border-sidebar-border mt-auto flex w-full flex-col items-center gap-1 border-t pt-2 pb-1 font-mono text-[10px] tabular-nums"
-                    title={`${totals.additions} additions, ${totals.deletions} deletions`}
+                    title={`${additions} additions, ${deletions} deletions`}
                 >
-                    <span className="text-emerald-500 dark:text-emerald-400">
-                        +{totals.additions}
-                    </span>
-                    <span className="text-rose-500 dark:text-rose-400">-{totals.deletions}</span>
+                    <span className="text-emerald-500 dark:text-emerald-400">+{additions}</span>
+                    <span className="text-rose-500 dark:text-rose-400">-{deletions}</span>
                 </div>
             </div>
             <button
@@ -115,9 +102,8 @@ export function CollapsedReviewRail({
 }
 
 export function ReviewSidebar({
-    open,
     activeTab,
-    onOpenChange,
+    onCollapse,
     onTabChange,
     files,
     activePath,
@@ -135,20 +121,12 @@ export function ReviewSidebar({
     onJumpToDiffComment,
 }: Props) {
     return (
-        <aside
-            data-state={open ? "open" : "closed"}
-            className={cn(
-                "bg-sidebar text-sidebar-foreground border-sidebar-border flex h-full min-w-0 flex-col overflow-hidden border-r",
-                "transition-[transform,opacity] duration-280 ease-[cubic-bezier(0.32,0.72,0,1)]",
-                "data-[state=closed]:-translate-x-full data-[state=closed]:opacity-0",
-            )}
-            aria-hidden={!open}
-        >
+        <aside className="bg-sidebar text-sidebar-foreground border-sidebar-border flex h-full min-w-0 flex-col overflow-hidden border-r">
             <div className="border-sidebar-border flex h-12 shrink-0 items-center gap-2 border-b px-2.5">
                 <Button
                     variant="ghost"
                     size="icon"
-                    onClick={() => onOpenChange(false)}
+                    onClick={onCollapse}
                     title="Collapse sidebar"
                     className="text-muted-foreground hover:text-foreground size-8 shrink-0"
                 >
@@ -214,7 +192,6 @@ export function ReviewSidebar({
                 >
                     <CommentsPanelContent
                         comments={comments}
-                        totalCount={totalCommentCount}
                         selectedIds={selectedCommentIds}
                         onToggleSelected={onToggleSelectedComment}
                         onToggleFile={onToggleFileComments}

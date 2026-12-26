@@ -20,9 +20,7 @@ export function LazyDiffBody({
     onSettled,
 }: Props) {
     const ref = useRef<HTMLDivElement | null>(null);
-    const [shouldRender, setShouldRender] = useState(
-        () => eager || typeof IntersectionObserver === "undefined",
-    );
+    const [shouldRender, setShouldRender] = useState(eager);
     const [isSettled, setIsSettled] = useState(false);
     if (eager && !shouldRender) setShouldRender(true);
 

@@ -11,8 +11,8 @@ import type { RepoInfo } from "@/lib/types";
 
 type RepoListState =
     | { kind: "loading" }
-    // The hub API is unavailable (e.g. an older server): fall back to the
-    // single-repo viewer with legacy storage keys and no dropdown.
+    // The first repo list request failed: show the hub's own repo, without the
+    // dropdown and with unscoped storage keys, until a later refresh succeeds.
     | { kind: "unavailable" }
     | { kind: "ready"; hubId: string; repos: RepoInfo[] };
 
@@ -20,10 +20,9 @@ function repoIdFromUrl(): string | null {
     return new URLSearchParams(window.location.search).get("repo");
 }
 
-function writeRepoIdToUrl(id: string | undefined): void {
+function writeRepoIdToUrl(id: string): void {
     const url = new URL(window.location.href);
-    if (id) url.searchParams.set("repo", id);
-    else url.searchParams.delete("repo");
+    url.searchParams.set("repo", id);
     history.replaceState(null, "", url);
 }
 
@@ -33,32 +32,11 @@ export default function App() {
     const [bannerNote, setBannerNote] = useState<string | null>(null);
     const selectedRepoIdRef = useRef(selectedRepoId);
 
-    const selectRepo = useCallback((id: string | undefined) => {
+    const selectRepo = useCallback((id: string) => {
         selectedRepoIdRef.current = id;
         setSelectedRepoId(id);
         writeRepoIdToUrl(id);
     }, []);
-
-    useEffect(() => {
-        let cancelled = false;
-        fetchRepos()
-            .then((res) => {
-                if (cancelled) return;
-                const urlRepoId = repoIdFromUrl();
-                const initial =
-                    res.repos.find((repo) => repo.id === urlRepoId) ??
-                    res.repos.find((repo) => repo.isHub) ??
-                    res.repos[0];
-                selectRepo(initial?.id);
-                setRepoList({ kind: "ready", hubId: res.hubId, repos: res.repos });
-            })
-            .catch(() => {
-                if (!cancelled) setRepoList({ kind: "unavailable" });
-            });
-        return () => {
-            cancelled = true;
-        };
-    }, [selectRepo]);
 
     const refreshRepos = useCallback(
         (opts: { noteSwitch?: boolean } = {}) => {
@@ -66,22 +44,27 @@ export default function App() {
                 .then((res) => {
                     setRepoList({ kind: "ready", hubId: res.hubId, repos: res.repos });
                     const current = selectedRepoIdRef.current;
-                    if (current && res.repos.some((repo) => repo.id === current)) return;
-                    const fallback = res.repos.find((repo) => repo.isHub) ?? res.repos[0];
-                    if (!fallback) return;
+                    const wanted = current ?? repoIdFromUrl();
+                    // The hub's own repo is first in the list.
+                    const next = res.repos.find((repo) => repo.id === wanted) ?? res.repos[0];
+                    if (!next || next.id === current) return;
                     if (current && opts.noteSwitch) {
-                        setBannerNote(`switched to ${repoBasename(fallback.repoRoot)}`);
+                        setBannerNote(`switched to ${repoBasename(next.repoRoot)}`);
                     }
-                    selectRepo(fallback.id);
+                    selectRepo(next.id);
                 })
                 .catch(() => {
-                    // keep the last known list; the connection banner covers a dead server
+                    // Keep the last known list; the connection banner covers a dead server.
+                    setRepoList((list) =>
+                        list.kind === "loading" ? { kind: "unavailable" } : list,
+                    );
                 });
         },
         [selectRepo],
     );
 
     useEffect(() => {
+        refreshRepos();
         const onFocus = () => refreshRepos();
         window.addEventListener("focus", onFocus);
         return () => window.removeEventListener("focus", onFocus);

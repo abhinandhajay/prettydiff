@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from "bun:test";
 
 import { buildFileIndex } from "@/lib/comments";
-import { fireEvent, render, within } from "@testing-library/react";
+import { fireEvent, render, waitFor, within } from "@testing-library/react";
 
 import type { DiffComment, ParsedFile } from "@/lib/types";
 import type { DiffLineAnnotation } from "@pierre/diffs";
@@ -97,16 +97,36 @@ describe("FileCard grouped comments", () => {
         const controls = within(second!);
         fireEvent.click(controls.getByTitle("Show in sidebar"));
         expect(onFocusComment).toHaveBeenCalledWith("second");
-        fireEvent.click(controls.getByTitle("Edit"));
+        fireEvent.click(controls.getByTitle("Edit comment"));
         fireEvent.change(controls.getByRole("textbox"), { target: { value: "edited second" } });
         // Removing an earlier sibling must preserve the editor on the same comment.
         rerender(<FileCard {...props} comments={comments.slice(1)} />);
         fireEvent.click(controls.getByTitle("Save (⌘/Ctrl ↵)"));
         expect(onEditComment).toHaveBeenCalledWith("second", "edited second");
-        fireEvent.click(controls.getByTitle("Delete"));
+        fireEvent.click(controls.getByTitle("Delete comment"));
         expect(onDeleteComment).toHaveBeenCalledWith("second");
         expect(document.getElementById("comment-line-third")).toHaveTextContent("third note");
     });
+
+    test.each([{ wrap: true }, { viewMode: "unified" as const }])(
+        "keeps unsaved text when switching to %o",
+        async (change) => {
+            const { getByPlaceholderText, props, rerender } = setup(comments.slice(0, 1));
+            const activeDraft = { ...comments[0]!, lineNumber: 2 };
+            rerender(<FileCard {...props} activeDraft={activeDraft} />);
+            // The card redraws its diff once before it reports completion.
+            await waitFor(() => expect(props.onRenderComplete).toHaveBeenCalled());
+            const existing = within(document.getElementById("comment-line-first")!);
+            fireEvent.click(existing.getByTitle("Edit comment"));
+            fireEvent.change(existing.getByRole("textbox"), { target: { value: "an edit" } });
+            const composer = () => getByPlaceholderText(/^Note something/);
+            fireEvent.change(composer(), { target: { value: "a draft" } });
+
+            rerender(<FileCard {...props} activeDraft={activeDraft} {...change} />);
+            expect(composer()).toHaveValue("a draft");
+            expect(existing.getByRole("textbox")).toHaveValue("an edit");
+        },
+    );
 
     test("excludes stale comments and separates opposite sides of the same line", () => {
         const { getAllByTestId } = setup([
