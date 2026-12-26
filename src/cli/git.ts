@@ -454,12 +454,7 @@ async function resolveTargetRef(
 ): Promise<string> {
     const fallback = currentBranch && currentBranch !== "(detached)" ? currentBranch : "HEAD";
     const targetRef = requestedTargetRef?.trim() || fallback;
-    try {
-        await run("git", ["rev-parse", "--verify", `${targetRef}^{commit}`], cwd);
-        return targetRef;
-    } catch {
-        return fallback;
-    }
+    return (await isCommit(cwd, targetRef)) ? targetRef : fallback;
 }
 
 async function resolveMergeBase(cwd: string, targetRef: string): Promise<string | null> {
