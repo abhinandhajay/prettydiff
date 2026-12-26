@@ -18,7 +18,6 @@ function stubFetch(status = 200): void {
             headers: { "content-type": "application/json" },
         });
     };
-    stub.preconnect = () => {};
     globalThis.fetch = stub as unknown as typeof fetch;
 }
 

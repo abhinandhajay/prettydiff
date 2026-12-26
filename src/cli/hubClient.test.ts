@@ -37,10 +37,10 @@ async function startDecoy(handler: RequestListener) {
     };
 }
 
-function makeHub(repoRoot: string, port = 0, hubId: string = crypto.randomUUID()) {
+function makeHub(repoRoot: string, hubId: string = crypto.randomUUID()) {
     const registry = new HubRegistry();
     registry.register(repoRoot, crypto.randomUUID(), { isHub: true });
-    return startServer({ port, version: "0.0.0-test", hubId, registry });
+    return startServer({ port: 0, version: "0.0.0-test", hubId, registry });
 }
 
 function startTestInstance(
@@ -76,17 +76,13 @@ async function reposOn(port: number): Promise<HubReposResponse> {
     return (await res.json()) as HubReposResponse;
 }
 
-async function waitFor<T>(
-    fn: () => Promise<T | null | false>,
-    timeoutMs: number,
-    stepMs = 50,
-): Promise<T> {
+async function waitFor<T>(fn: () => Promise<T | null | false>, timeoutMs: number): Promise<T> {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
         const value = await fn();
         if (value) return value;
         if (Date.now() > deadline) throw new Error("waitFor timed out");
-        await new Promise((resolve) => setTimeout(resolve, stepMs));
+        await new Promise((resolve) => setTimeout(resolve, 50));
     }
 }
 
@@ -98,7 +94,7 @@ describe("probe and discovery", () => {
     beforeAll(async () => {
         repoRoot = await makeGitRepo();
         cleanup.push(repoRoot);
-        hub = await makeHub(repoRoot, 0, "probe-hub");
+        hub = await makeHub(repoRoot, "probe-hub");
     });
 
     afterAll(async () => {
@@ -128,7 +124,7 @@ describe("probe and discovery", () => {
     });
 
     test("discoverHub returns the first responding port in scan order", async () => {
-        const second = await makeHub(repoRoot, 0, "probe-hub-2");
+        const second = await makeHub(repoRoot, "probe-hub-2");
         try {
             const ports = [hub.port, second.port].sort((a, b) => a - b);
             const found = await discoverHub({ ports, probeTimeoutMs: 250 });
@@ -202,7 +198,7 @@ describe("attach, heartbeat, takeover", () => {
         const hubRoot = await makeGitRepo();
         const clientRoot = await makeGitRepo();
         cleanup.push(hubRoot, clientRoot);
-        const hub = await makeHub(hubRoot, 0, "dying-hub");
+        const hub = await makeHub(hubRoot, "dying-hub");
         const hubPort = hub.port;
         const controller = await startTestInstance(clientRoot, hubPort);
         expect(controller.mode).toBe("attached");
@@ -224,7 +220,7 @@ describe("attach, heartbeat, takeover", () => {
         const hubRoot = await makeGitRepo();
         const clientRoots = [await makeGitRepo(), await makeGitRepo(), await makeGitRepo()];
         cleanup.push(hubRoot, ...clientRoots);
-        const hub = await makeHub(hubRoot, 0, "racing-hub");
+        const hub = await makeHub(hubRoot, "racing-hub");
         const hubPort = hub.port;
         const controllers = await Promise.all(
             clientRoots.map((root) => startTestInstance(root, hubPort)),

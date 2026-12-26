@@ -98,50 +98,27 @@ describe("CommentStore", () => {
         expect((await store.get(repoId, repoRoot)).comments).toEqual({});
     });
 
-    test("refuses corrupt persisted data", async () => {
-        const dir = await makeTmpDir();
-        const reviews = path.join(dir, "reviews");
-        await mkdir(reviews, { recursive: true });
-        await writeFile(path.join(reviews, `${repoId}.json`), "not json");
-        await expect(new CommentStore(dir).get(repoId, repoRoot)).rejects.toThrow(
-            "cannot read stored comments",
-        );
-        expect(await readFile(path.join(reviews, `${repoId}.json`), "utf8")).toBe("not json");
-    });
+    const stored = (comments: unknown) =>
+        JSON.stringify({ schemaVersion: 1, repoRoot, revision: 1, comments });
 
-    test("refuses persisted comments with unsupported line types", async () => {
+    test.each([
+        ["corrupt data", "not json"],
+        [
+            "comments with unsupported line types",
+            stored({ "a.txt": [{ ...comment("malformed"), lineType: "unexpected" }] }),
+        ],
+        [
+            "comments stored under the wrong file path",
+            stored({ "wrong.txt": [comment("mismatched")] }),
+        ],
+    ])("refuses persisted %s and leaves the file alone", async (_name, contents) => {
         const dir = await makeTmpDir();
-        const reviews = path.join(dir, "reviews");
-        await mkdir(reviews, { recursive: true });
-        await writeFile(
-            path.join(reviews, `${repoId}.json`),
-            JSON.stringify({
-                schemaVersion: 1,
-                repoRoot,
-                revision: 1,
-                comments: { "a.txt": [{ ...comment("malformed"), lineType: "unexpected" }] },
-            }),
-        );
+        const file = path.join(dir, "reviews", `${repoId}.json`);
+        await mkdir(path.dirname(file), { recursive: true });
+        await writeFile(file, contents);
         await expect(new CommentStore(dir).get(repoId, repoRoot)).rejects.toThrow(
             "cannot read stored comments",
         );
-    });
-
-    test("refuses persisted comments stored under the wrong file path", async () => {
-        const dir = await makeTmpDir();
-        const reviews = path.join(dir, "reviews");
-        await mkdir(reviews, { recursive: true });
-        await writeFile(
-            path.join(reviews, `${repoId}.json`),
-            JSON.stringify({
-                schemaVersion: 1,
-                repoRoot,
-                revision: 1,
-                comments: { "wrong.txt": [comment("mismatched")] },
-            }),
-        );
-        await expect(new CommentStore(dir).get(repoId, repoRoot)).rejects.toThrow(
-            "cannot read stored comments",
-        );
+        expect(await readFile(file, "utf8")).toBe(contents);
     });
 });

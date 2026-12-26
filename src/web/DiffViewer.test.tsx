@@ -35,11 +35,12 @@ function json(body: unknown) {
     return Response.json(body);
 }
 
-function mockDiff(handler: () => Promise<Response> | Response) {
-    globalThis.fetch = (async (input) =>
-        String(input).startsWith("/api/diff")
-            ? handler()
-            : json({ revision: 0, comments: {} })) as typeof fetch;
+function mockDiff(
+    diff: () => Promise<Response> | Response,
+    comments: (init?: RequestInit) => Response = () => json({ revision: 0, comments: {} }),
+) {
+    globalThis.fetch = (async (input, init) =>
+        String(input).startsWith("/api/diff") ? diff() : comments(init)) as typeof fetch;
 }
 
 beforeEach(() => localStorage.clear());
@@ -160,3 +161,38 @@ test("shows a second large diff that shares files with the first", async () => {
     await largeDiffPrepared();
     expect(calls).toBe(2);
 }, 15_000);
+
+test("empty diffs keep outdated comments accessible and deletable", async () => {
+    let deleted = false;
+    const stored = {
+        id: "stored",
+        filePath: "a.ts",
+        side: "additions",
+        lineNumber: 1,
+        lineType: "change-addition",
+        lineText: "changed",
+        body: "Review this change",
+        createdAt: 1,
+        stale: true,
+    };
+    mockDiff(
+        () => json(payload),
+        (init) => {
+            if (init?.method === "DELETE") deleted = true;
+            return json(
+                deleted
+                    ? { revision: 2, comments: {} }
+                    : { revision: 1, comments: { "a.ts": [stored] } },
+            );
+        },
+    );
+    render(<DiffViewer {...props} />);
+    await screen.findByText("Selected diff has no changes.");
+    fireEvent.click(screen.getByRole("radio", { name: "Show comments" }));
+    const comment = await screen.findByText("Review this change");
+    expect(screen.getByText("outdated")).toBeInTheDocument();
+    fireEvent.click(screen.getByTitle("Delete comment"));
+    await waitForElementToBeRemoved(comment);
+    expect(deleted).toBe(true);
+    expect(screen.getByText("Selected diff has no changes.")).toBeInTheDocument();
+});

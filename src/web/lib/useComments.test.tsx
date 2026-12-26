@@ -150,13 +150,12 @@ describe("useComments", () => {
     });
 
     test("shows a created comment before persistence completes", async () => {
-        let resolveCreate!: (value: Response) => void;
+        const createResponse = deferred<Response>();
         let postedComment: Record<string, unknown> | undefined;
-        const createResponse = new Promise<Response>((resolve) => (resolveCreate = resolve));
         globalThis.fetch = (async (_input, init) => {
             if (init?.method === "POST") {
                 postedComment = JSON.parse(String(init.body)) as Record<string, unknown>;
-                return createResponse;
+                return createResponse.promise;
             }
             return response({ revision: 1, comments: {} });
         }) as typeof fetch;
@@ -186,18 +185,17 @@ describe("useComments", () => {
             expect.objectContaining({ body: "note", author: { kind: "user" } }),
         );
 
-        resolveCreate(
+        createResponse.resolve(
             response({ revision: 2, comments: { "a.ts": [{ ...postedComment, body: "saved" }] } }),
         );
         await waitFor(() => expect(result.current.comments["a.ts"]?.[0]?.body).toBe("saved"));
     });
 
     test("rolls back an optimistic comment when persistence fails", async () => {
-        let rejectCreate!: (value: Response) => void;
-        const createResponse = new Promise<Response>((resolve) => (rejectCreate = resolve));
+        const createResponse = deferred<Response>();
         globalThis.fetch = (async (_input, init) =>
             init?.method === "POST"
-                ? createResponse
+                ? createResponse.promise
                 : response({ revision: 1, comments: {} })) as typeof fetch;
 
         const { result } = renderHook(() =>
@@ -223,7 +221,7 @@ describe("useComments", () => {
         });
         expect(result.current.comments["a.ts"]).toHaveLength(1);
 
-        rejectCreate(response({ error: "disk is read-only" }, { status: 500 }));
+        createResponse.resolve(response({ error: "disk is read-only" }, { status: 500 }));
         await waitFor(() => expect(result.current.error).toBe("disk is read-only"));
         expect(result.current.comments).toEqual({});
     });
