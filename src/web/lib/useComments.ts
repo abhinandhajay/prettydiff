@@ -1,14 +1,9 @@
 import { commentsForPath } from "@/lib/comments";
+import { diffQuery } from "@/lib/fetchDiff";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
+import type { DiffOptions } from "@/lib/fetchDiff";
 import type { CommentMap, CommentSnapshot, DiffComment, DraftLine } from "@/lib/types";
-
-interface Options {
-    repoId?: string;
-    target: "working-tree" | "branch";
-    targetRef: string | null;
-    includeWorkingTree: boolean;
-}
 
 interface PendingComment {
     comment: DiffComment;
@@ -51,14 +46,6 @@ function mergePending(
     return result;
 }
 
-function query(options: Options): string {
-    const params = new URLSearchParams({ target: options.target });
-    if (options.repoId) params.set("repo", options.repoId);
-    if (options.targetRef) params.set("targetRef", options.targetRef);
-    if (!options.includeWorkingTree) params.set("includeWorkingTree", "0");
-    return params.toString();
-}
-
 async function jsonRequest(url: string, init: RequestInit): Promise<CommentSnapshot> {
     const response = await fetch(url, init);
     const body = (await response.json().catch(() => ({}))) as CommentSnapshot & {
@@ -68,7 +55,7 @@ async function jsonRequest(url: string, init: RequestInit): Promise<CommentSnaps
     return body;
 }
 
-export function useComments(options: Options) {
+export function useComments(options: DiffOptions) {
     const [comments, setComments] = useState<CommentMap>({});
     const [error, setError] = useState<string | null>(null);
     const [loadedScope, setLoadedScope] = useState<string | null>(null);
@@ -77,10 +64,10 @@ export function useComments(options: Options) {
     const pendingRef = useRef(new Map<string, PendingComment>());
     const migratedLegacyKeysRef = useRef(new Set<string>());
     const optionsRef = useRef(options);
-    const activeScopeRef = useRef(query(options));
+    const activeScopeRef = useRef(diffQuery(options));
     const loadSerialRef = useRef(0);
     const appliedLoadSerialRef = useRef(0);
-    const scope = query(options);
+    const scope = diffQuery(options);
     const [prevScope, setPrevScope] = useState(scope);
     if (prevScope !== scope) {
         setPrevScope(scope);
@@ -115,7 +102,7 @@ export function useComments(options: Options) {
 
     const load = useCallback(async () => {
         const current = optionsRef.current;
-        const requestKey = query(current);
+        const requestKey = diffQuery(current);
         const legacyKey = current.repoId
             ? `prettydiff:${current.repoId}:comments`
             : "prettydiff:comments";
@@ -195,7 +182,7 @@ export function useComments(options: Options) {
     const create = useCallback(
         (draft: DraftLine, body: string) => {
             const current = optionsRef.current;
-            const requestKey = query(current);
+            const requestKey = diffQuery(current);
             const comment: DiffComment = {
                 id: crypto.randomUUID(),
                 ...draft,
@@ -218,7 +205,7 @@ export function useComments(options: Options) {
                 })
                 .catch((cause) => {
                     pendingRef.current.delete(comment.id);
-                    if (query(optionsRef.current) !== requestKey) return;
+                    if (diffQuery(optionsRef.current) !== requestKey) return;
                     setComments((existing) => removeComment(existing, comment.id));
                     setError((cause as Error).message);
                 });
@@ -228,7 +215,7 @@ export function useComments(options: Options) {
 
     const mutate = useCallback(
         async (id: string, method: "PATCH" | "DELETE", body?: string) => {
-            const requestKey = query(optionsRef.current);
+            const requestKey = diffQuery(optionsRef.current);
             try {
                 const response = await jsonRequest(
                     `/api/comments/${encodeURIComponent(id)}?${requestKey}`,
