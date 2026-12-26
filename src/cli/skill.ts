@@ -66,7 +66,7 @@ export async function installSkill(source: string, destination: string): Promise
     const nonce = `${process.pid}-${crypto.randomUUID()}`;
     const staged = path.join(parent, `.prettydiff-cli.install-${nonce}`);
     const previous = path.join(parent, `.prettydiff-cli.previous-${nonce}`);
-    await cp(source, staged, { recursive: true, errorOnExist: true });
+    await cp(source, staged, { recursive: true });
     let movedPrevious = false;
     try {
         try {
@@ -140,7 +140,6 @@ export async function runSkillCommand(argv: string[], io: SkillIo): Promise<numb
 
 export const SKILL_INSTALL_HINT = `prettydiff: tip: run "prettydiff skill install" so Claude Code and Codex know how to read and reply to your review comments (set PRETTYDIFF_NO_SKILL_HINT=1 to hide this)\n`;
 
-/** Whether the packaged skill is installed for Claude Code or Codex. */
 export async function isSkillInstalled(home: string): Promise<boolean> {
     for (const destination of skillDestinations(home, "all")) {
         try {
@@ -153,7 +152,6 @@ export async function isSkillInstalled(home: string): Promise<boolean> {
     return false;
 }
 
-/** The tip the viewer prints when the skill isn't installed yet, or null when it is. */
 export async function skillInstallHint(
     home: string,
     env: NodeJS.ProcessEnv = process.env,
