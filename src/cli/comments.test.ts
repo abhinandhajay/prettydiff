@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -420,7 +420,9 @@ describe("CLI and browser server sharing", () => {
                 expect.objectContaining({ id: cliComment.id, stale: true }),
             );
 
-            const listed = await run(["list"], sharedRepo, new CommentStore(dataDir));
+            const subdirectory = path.join(sharedRepo, "nested");
+            await mkdir(subdirectory);
+            const listed = await run(["list"], subdirectory, new CommentStore(dataDir));
             expect(JSON.parse(listed.stdout).comments["shared.txt"]).toEqual([
                 expect.objectContaining({
                     id: cliComment.id,

@@ -647,14 +647,16 @@ describe("branches list", () => {
 describe("Git output decoding", () => {
     test("preserves large UTF-8 contents and patches from Git", async () => {
         const repo = await trackedRepo();
-        const original = `${"€".repeat(50_000)}\n`;
+        // Just under the 512 KB limit, so Git's output always arrives in enough chunks
+        // for one of them to end partway through a character.
+        const original = `${"€".repeat(170_000)}\n`;
         const modified = `${original}end\n`;
         await commitFile(repo, "a.txt", original);
         await writeRepoFile(repo, "a.txt", modified);
         const payload = await getDiffPayload(repo);
         const file = fileByPath(payload!.files, "a.txt");
         expect(file.oldContents === original).toBe(true);
-        expect(file.oldContents?.length).toBe(50_001);
+        expect(file.oldContents?.length).toBe(170_001);
         expect(file.newContents === modified).toBe(true);
         expect(file.rawPatch.includes(original)).toBe(true);
         expect(file.rawPatch).not.toContain("\uFFFD");

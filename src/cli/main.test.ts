@@ -28,9 +28,16 @@ describe("parseArgs", () => {
     });
 
     test("combined flags", () => {
-        expect(parseArgs(["--no-open", "--port", "40000", "-v", "--standalone"])).toEqual({
+        expect(parseArgs(["--no-open", "--port", "40000"])).toEqual({
             port: 40000,
             open: false,
+            version: false,
+            help: false,
+            standalone: false,
+        });
+        expect(parseArgs(["-v", "--standalone"])).toEqual({
+            port: undefined,
+            open: true,
             version: true,
             help: false,
             standalone: true,
