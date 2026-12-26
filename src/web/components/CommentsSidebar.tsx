@@ -5,7 +5,6 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Separator } from "@/components/ui/separator";
 import { allCommentIds, lineTypeAccent } from "@/lib/comments";
 import { formatRelativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -157,7 +156,6 @@ export function CommentsPanelContent({
                 </ScrollArea>
             )}
 
-            <Separator />
             <div className="border-sidebar-border flex shrink-0 items-center justify-between gap-2 border-t px-3 py-2">
                 <span className="text-muted-foreground text-[11px]">
                     {selectedCount > 0 ? (

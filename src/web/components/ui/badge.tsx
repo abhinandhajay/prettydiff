@@ -23,7 +23,7 @@ const badgeVariants = cva(
     },
 );
 
-export interface BadgeProps
+interface BadgeProps
     extends React.HTMLAttributes<HTMLDivElement>, VariantProps<typeof badgeVariants> {
     dot?: boolean;
 }
@@ -50,4 +50,4 @@ function Badge({ className, variant, dot, children, ...props }: BadgeProps) {
     );
 }
 
-export { Badge, badgeVariants };
+export { Badge };
