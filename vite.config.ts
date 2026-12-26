@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -6,7 +7,9 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
-import type { DiffPayload } from "./src/cli/types";
+import { CommentStore } from "./src/cli/commentStore.js";
+
+import type { DiffPayload } from "./src/cli/types.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -18,11 +21,11 @@ function refOffset(ref: string): number {
 
 const DEV_HUB_ID = "dev-hub";
 const DEV_REPOS = [
-    { id: "fixture-a", repoRoot: "/Users/dev/example/app", isHub: true, branch: "main" },
-    { id: "fixture-b", repoRoot: "/Users/dev/example/api", branch: "feat/replies" },
-    { id: "fixture-c", repoRoot: "/Users/dev/example/monorepo", branch: "release/2.4" },
+    { id: "00000000000a", repoRoot: "/Users/dev/example/app", isHub: true, branch: "main" },
+    { id: "00000000000b", repoRoot: "/Users/dev/example/api", branch: "feat/replies" },
+    { id: "00000000000c", repoRoot: "/Users/dev/example/monorepo", branch: "release/2.4" },
     {
-        id: "fixture-d",
+        id: "00000000000d",
         repoRoot:
             "/Users/dev/example/clients/acme-corporation/projects/2026/website-redesign-quarterly-marketing-campaign-landing-pages",
         branch: "feature/extremely-long-branch-name-for-truncation-testing",
@@ -84,25 +87,6 @@ function fixtureFor(url: URL): string {
     }
 }
 
-function appendRecordItem(record: Record<string, unknown[]>, key: string, item: unknown): void {
-    const existing = Object.hasOwn(record, key) ? record[key] : undefined;
-    Object.defineProperty(record, key, {
-        value: existing ? [...existing, item] : [item],
-        enumerable: true,
-        configurable: true,
-        writable: true,
-    });
-}
-
-function setRecordItems(record: Record<string, unknown[]>, key: string, items: unknown[]): void {
-    Object.defineProperty(record, key, {
-        value: items,
-        enumerable: true,
-        configurable: true,
-        writable: true,
-    });
-}
-
 export default defineConfig({
     root: here,
     plugins: [
@@ -111,10 +95,10 @@ export default defineConfig({
         {
             name: "prettydiff-dev-fixture",
             configureServer(server) {
-                const commentsByRepo = new Map<
-                    string,
-                    { revision: number; comments: Record<string, unknown[]> }
-                >();
+                // Never the default folder, which holds the user's real comments.
+                const comments = new CommentStore(
+                    path.join(tmpdir(), `prettydiff-dev-${crypto.randomUUID()}`),
+                );
                 server.middlewares.use(async (req, res, next) => {
                     const sendJson = (body: unknown, status = 200) => {
                         res.statusCode = status;
@@ -128,92 +112,58 @@ export default defineConfig({
                     };
                     if (req.url && req.url.startsWith("/api/comments")) {
                         const url = new URL(req.url, "http://localhost");
-                        const repoId = url.searchParams.get("repo") ?? "fixture-a";
-                        const snapshot = commentsByRepo.get(repoId) ?? {
-                            revision: 0,
-                            comments: {},
-                        };
-                        const save = (comments: Record<string, unknown[]>) => {
-                            const next = { revision: snapshot.revision + 1, comments };
-                            commentsByRepo.set(repoId, next);
-                            sendJson(next);
-                        };
-                        if (req.method === "GET") {
-                            const etag = `"${snapshot.revision}"`;
-                            if (req.headers["if-none-match"] === etag) {
-                                res.statusCode = 304;
-                                res.end();
-                            } else {
-                                res.setHeader("etag", etag);
-                                sendJson(snapshot);
-                            }
+                        const repoId = url.searchParams.get("repo") || DEV_REPOS[0]!.id;
+                        const repo = DEV_REPOS.find((r) => r.id === repoId);
+                        if (!repo) {
+                            sendJson({ error: "unknown repo" }, 404);
                             return;
                         }
-                        const body = (await readBody()) as Record<string, unknown>;
-                        if (req.method === "POST" && url.pathname.endsWith("/import")) {
-                            const merged = structuredClone(snapshot.comments);
-                            const known = new Set(
-                                Object.values(merged)
-                                    .flat()
-                                    .map((item) => (item as { id?: string }).id),
-                            );
-                            for (const [filePath, list] of Object.entries(
-                                (body.comments as Record<string, unknown[]>) ?? {},
-                            )) {
-                                for (const item of list) {
-                                    const comment = item as { id?: string; author?: unknown };
-                                    if (!comment.id || known.has(comment.id)) continue;
-                                    comment.author ??= { kind: "user" };
-                                    appendRecordItem(merged, filePath, comment);
-                                    known.add(comment.id);
+                        const { repoRoot } = repo;
+                        try {
+                            if (req.method === "GET") {
+                                const snapshot = await comments.get(repoId, repoRoot);
+                                const etag = `"${snapshot.revision}"`;
+                                if (req.headers["if-none-match"] === etag) {
+                                    res.statusCode = 304;
+                                    res.end();
+                                } else {
+                                    res.setHeader("etag", etag);
+                                    sendJson(snapshot);
                                 }
+                                return;
                             }
-                            save(merged);
-                            return;
+                            const id = decodeURIComponent(url.pathname.split("/").at(-1) ?? "");
+                            const body = await readBody();
+                            const route = `${req.method} ${url.pathname}`;
+                            if (route === "POST /api/comments") {
+                                const comment = {
+                                    ...body,
+                                    id: body.id ?? crypto.randomUUID(),
+                                    createdAt: Date.now(),
+                                    author: { kind: "user" },
+                                };
+                                const snapshot = await comments.create(repoId, repoRoot, comment);
+                                sendJson({ ...snapshot, comment });
+                            } else if (route === "POST /api/comments/import") {
+                                sendJson(
+                                    await comments.import(repoId, repoRoot, body.comments ?? {}),
+                                );
+                            } else if (req.method === "PATCH") {
+                                if (typeof body.body !== "string")
+                                    throw new Error("invalid request");
+                                sendJson(await comments.update(repoId, repoRoot, id, body.body));
+                            } else if (req.method === "DELETE") {
+                                sendJson(await comments.delete(repoId, repoRoot, id));
+                            } else {
+                                throw new Error("comment not found");
+                            }
+                        } catch (error) {
+                            const { message } = error as Error;
+                            sendJson(
+                                { error: message },
+                                message === "comment not found" ? 404 : 400,
+                            );
                         }
-                        if (req.method === "POST" && url.pathname === "/api/comments") {
-                            const comment = {
-                                ...body,
-                                id: typeof body.id === "string" ? body.id : crypto.randomUUID(),
-                                createdAt: Date.now(),
-                                author: { kind: "user" },
-                            };
-                            const merged = structuredClone(snapshot.comments);
-                            appendRecordItem(merged, body.filePath as string, comment);
-                            const next = {
-                                revision: snapshot.revision + 1,
-                                comments: merged,
-                                comment,
-                            };
-                            commentsByRepo.set(repoId, next);
-                            sendJson(next);
-                            return;
-                        }
-                        const id = decodeURIComponent(url.pathname.split("/").at(-1) ?? "");
-                        const merged: Record<string, unknown[]> = {};
-                        let found = false;
-                        for (const [filePath, list] of Object.entries(snapshot.comments)) {
-                            const changed = list
-                                .filter((item) => {
-                                    if (req.method !== "DELETE") return true;
-                                    const match = (item as { id?: string }).id === id;
-                                    found ||= match;
-                                    return !match;
-                                })
-                                .map((item) => {
-                                    if (
-                                        req.method === "PATCH" &&
-                                        (item as { id?: string }).id === id
-                                    ) {
-                                        found = true;
-                                        return { ...(item as object), body: body.body };
-                                    }
-                                    return item;
-                                });
-                            if (changed.length) setRecordItems(merged, filePath, changed);
-                        }
-                        if (!found) sendJson({ error: "comment not found" }, 404);
-                        else save(merged);
                         return;
                     }
                     if (req.url && req.url.startsWith("/api/hub/repos")) {
