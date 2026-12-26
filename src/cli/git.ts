@@ -317,7 +317,17 @@ async function synthesizeUntrackedPatch(
 
     const r = await run(
         "git",
-        ["diff", "--no-index", "--no-color", "--no-ext-diff", "--", NULL_DEVICE, relPath],
+        [
+            "diff",
+            "--no-index",
+            "--no-color",
+            "--no-ext-diff",
+            "--src-prefix=a/",
+            "--dst-prefix=b/",
+            "--",
+            NULL_DEVICE,
+            relPath,
+        ],
         cwd,
         [0, 1],
     );
