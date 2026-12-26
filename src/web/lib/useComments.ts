@@ -59,14 +59,10 @@ function query(options: Options): string {
     return params.toString();
 }
 
-async function jsonRequest(
-    url: string,
-    init?: RequestInit,
-): Promise<CommentSnapshot & { comment?: DiffComment }> {
+async function jsonRequest(url: string, init: RequestInit): Promise<CommentSnapshot> {
     const response = await fetch(url, init);
     const body = (await response.json().catch(() => ({}))) as CommentSnapshot & {
         error?: string;
-        comment?: DiffComment;
     };
     if (!response.ok) throw new Error(body.error ?? `request failed (${response.status})`);
     return body;
@@ -203,7 +199,7 @@ export function useComments(options: Options) {
             const comment: DiffComment = {
                 id: crypto.randomUUID(),
                 ...draft,
-                body: body.trim(),
+                body,
                 createdAt: Date.now(),
                 author: { kind: "user" },
             };
@@ -226,8 +222,6 @@ export function useComments(options: Options) {
                     setComments((existing) => removeComment(existing, comment.id));
                     setError((cause as Error).message);
                 });
-
-            return comment;
         },
         [applySnapshot],
     );
@@ -260,17 +254,12 @@ export function useComments(options: Options) {
     const update = useCallback((id: string, body: string) => mutate(id, "PATCH", body), [mutate]);
     const remove = useCallback((id: string) => mutate(id, "DELETE"), [mutate]);
 
-    const refresh = useCallback(() => {
-        etagRef.current = null;
-        return load();
-    }, [load]);
-
     const loaded = loadedScope === scope;
     return {
         comments: loaded ? comments : EMPTY_COMMENTS,
         error,
         loaded,
-        refresh,
+        refresh: load,
         create,
         update,
         remove,

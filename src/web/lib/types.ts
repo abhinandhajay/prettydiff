@@ -1,5 +1,4 @@
 export type {
-    CommentAuthor,
     CommentLineType,
     CommentMap,
     CommentSide,
@@ -13,12 +12,9 @@ export type {
     HubReposResponse,
 } from "../../cli/types";
 
-import type { CommentLineType, CommentSide } from "../../cli/types";
+import type { DiffComment } from "../../cli/types";
 
-export interface DraftLine {
-    filePath: string;
-    side: CommentSide;
-    lineNumber: number;
-    lineType: CommentLineType;
-    lineText: string;
-}
+export type DraftLine = Pick<
+    DiffComment,
+    "filePath" | "side" | "lineNumber" | "lineType" | "lineText"
+>;

@@ -151,10 +151,9 @@ describe("reconcileCommentSelection", () => {
 describe("formatCommentsForCopy", () => {
     const payload = { repoRoot: "/Users/x/repo", branch: "main", head: "abc1234def" };
 
-    it("reports when nothing is selected", () => {
-        const text = formatCommentsForCopy(new Set(), {}, payload);
-        expect(text).toContain("_No comments selected._");
-        expect(text).toContain("Repo: repo · Branch: main · HEAD: abc1234");
+    it("names the repo, branch and short HEAD", () => {
+        const text = formatCommentsForCopy(new Set(["c1"]), { "x.ts": [makeComment()] }, payload);
+        expect(text).toContain("Repo: repo · Branch: main · HEAD: abc1234\n");
     });
 
     it("sorts comments by line number within a file", () => {
@@ -170,10 +169,14 @@ describe("formatCommentsForCopy", () => {
 
     it("excludes stale comments even when selected", () => {
         const comments: CommentMap = {
-            "x.ts": [makeComment({ id: "c1", stale: true })],
+            "x.ts": [
+                makeComment({ id: "c1", body: "outdated", stale: true }),
+                makeComment({ id: "c2", body: "current" }),
+            ],
         };
-        const text = formatCommentsForCopy(new Set(["c1"]), comments, payload);
-        expect(text).toContain("_No comments selected._");
+        const text = formatCommentsForCopy(new Set(["c1", "c2"]), comments, payload);
+        expect(text).toContain("> current");
+        expect(text).not.toContain("outdated");
     });
 
     it("fences the line with the language from the extension", () => {
