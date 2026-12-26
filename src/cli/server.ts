@@ -105,9 +105,11 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     });
 
     // CSRF guard: browsers send a CORS preflight before a cross-site JSON request.
+    // They go by the media type alone, so JSON named in a parameter doesn't count.
     app.use("/api/*", async (c, next) => {
         const reads = c.req.method === "GET" || c.req.method === "HEAD";
-        if (!reads && !(c.req.header("content-type") ?? "").includes("application/json")) {
+        const mediaType = c.req.header("content-type")?.split(";")[0].trim().toLowerCase();
+        if (!reads && mediaType !== "application/json") {
             return c.json({ error: "expected application/json" }, 415);
         }
         await next();
