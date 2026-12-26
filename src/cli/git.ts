@@ -124,6 +124,8 @@ async function getTrackedDiff(
             "--no-color",
             "--no-ext-diff",
             "--ignore-cr-at-eol",
+            // The log and diff formats print submodule paths unquoted.
+            "--submodule=short",
             "--src-prefix=a/",
             "--dst-prefix=b/",
             "--",
@@ -180,9 +182,12 @@ async function getFileAtRef(cwd: string, ref: string, relPath: string): Promise<
     }
 }
 
-async function readWorkingTreeFile(cwd: string, relPath: string): Promise<string | null> {
+export async function readWorkingTreeFile(cwd: string, relPath: string): Promise<string | null> {
     try {
         const filePath = path.join(cwd, relPath);
+        const [root, parent] = await Promise.all([realpath(cwd), realpath(path.dirname(filePath))]);
+        const fromRoot = path.relative(root, parent);
+        if (fromRoot.split(path.sep)[0] === ".." || path.isAbsolute(fromRoot)) return null;
         const fileStat = await lstat(filePath);
         return fileStat.isSymbolicLink()
             ? await readlink(filePath, "utf8")
@@ -310,7 +315,8 @@ async function loadUntrackedFile(cwd: string, relPath: string): Promise<ParsedFi
 
 function splitCombinedPatch(combined: string): string[] {
     if (!combined.trim()) return [];
-    const parts = combined.split(/(?=^diff --git )/m);
+    // With the m flag, ^ also matches after \r, \u2028 and \u2029 inside file contents.
+    const parts = combined.split(/(?<=\n)(?=diff --git )/);
     return parts.filter((p) => p.trim().length > 0);
 }
 
@@ -360,11 +366,12 @@ function parseGitPatch(block: string): parseDiffLib.File[] {
     const parsed = parseDiffLib(block);
     // parse-diff strips quotes and whitespace before callers can decode them.
     const lines = block.split("\n");
-    const header = /^diff --git ("(?:\\.|[^"\\])*"|a\/.*?) ("(?:\\.|[^"\\])*"|b\/.*)$/.exec(
-        lines[0],
-    );
-    let from = header ? decodeGitPath(header[1]).replace(/^a\//, "") : undefined;
-    let to = header ? decodeGitPath(header[2]).replace(/^b\//, "") : undefined;
+    // Git doesn't quote spaces, so a name containing " b/" looks like two paths. The
+    // halves only differ for renames and copies, which name both paths again below.
+    const names = lines[0].slice("diff --git ".length);
+    const middle = (names.length - 1) / 2;
+    let from = decodeGitPath(names.slice(0, middle)).replace(/^a\//, "");
+    let to = decodeGitPath(names.slice(middle + 1)).replace(/^b\//, "");
     for (const line of lines.slice(1)) {
         if (line.startsWith("@@")) break;
         if (line.startsWith("--- "))
@@ -377,8 +384,8 @@ function parseGitPatch(block: string): parseDiffLib.File[] {
         if (line.startsWith("copy to ")) to = decodeGitPath(line.slice(8));
     }
     for (const file of parsed) {
-        if (from !== undefined) file.from = from;
-        if (to !== undefined) file.to = to;
+        file.from = from;
+        file.to = to;
     }
     return parsed;
 }
@@ -407,7 +414,7 @@ function normalizePath(parsed: parseDiffLib.File): {
 }
 
 function parseFileBlock(block: string, isUntracked: boolean): ParsedFile[] {
-    const isBinary = /^Binary files .* differ$/m.test(block);
+    const isBinary = /\nBinary files [^\n]* differ\n/.test(block);
     return parseGitPatch(block).map((parsed) => {
         const { path: filePath, oldPath } = normalizePath(parsed);
         const skipped: ParsedFile["skipped"] = isBinary

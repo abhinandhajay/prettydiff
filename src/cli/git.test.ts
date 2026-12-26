@@ -11,7 +11,13 @@ import {
     writeRepoFile,
 } from "../../test/helpers/tmpRepo";
 
-import { getDiffFile, getDiffPayload, getDiffPayloadForFiles, getRepoRoot } from "./git.js";
+import {
+    getDiffFile,
+    getDiffPayload,
+    getDiffPayloadForFiles,
+    getRepoRoot,
+    readWorkingTreeFile,
+} from "./git.js";
 import { createValidatedComment } from "./review.js";
 
 import type { ParsedFile } from "./types.js";
@@ -645,6 +651,92 @@ describe("branches list", () => {
             { name: "main", current: true },
             { name: "zeta" },
         ]);
+    });
+});
+
+describe("paths taken from a patch", () => {
+    async function outsideFile(): Promise<string> {
+        const outside = await makeTmpDir();
+        dirs.push(outside);
+        await writeRepoFile(outside, "outside.txt", "outside contents\n");
+        return outside;
+    }
+
+    test.each([
+        ["a carriage return", "\r"],
+        ["a line separator", "\u2028"],
+    ])("file text after %s is never read as a diff header", async (_name, separator) => {
+        const outside = await outsideFile();
+        const repo = await trackedRepo();
+        const lines = Array.from({ length: 30 }, (_, index) => `line ${index + 1}`);
+        await commitFile(repo, "a.txt", `${lines.join("\n")}\n`);
+        const relative = path.relative(repo, path.join(outside, "outside.txt"));
+        lines[2] = [
+            "text",
+            "Binary files a and b differ",
+            `diff --git a/${relative} b/${relative}`,
+        ].join(separator);
+        lines[25] = "changed";
+        await writeRepoFile(repo, "a.txt", `${lines.join("\n")}\n`);
+
+        const { files } = (await getDiffPayload(repo))!;
+        expect(files.map((file) => file.path)).toEqual(["a.txt"]);
+        expect(files[0]).toMatchObject({ status: "modified", additions: 2, deletions: 2 });
+        expect(files[0].skipped).toBeUndefined();
+        expect(files[0].newContents).toBe(`${lines.join("\n")}\n`);
+        expect(files[0].rawPatch).toContain(`\n+${lines[2]}\n`);
+        expect(files[0].rawPatch).toContain("\n+changed\n");
+    });
+
+    test("a submodule path is quoted when diff.submodule is log", async () => {
+        const repo = await trackedRepo();
+        await commitFile(repo, "a.txt", "hello\n");
+        await runGit(repo, "config", "diff.submodule", "log");
+        const name = "sub\ndiff --git a/other b/other";
+        const commit = await runGit(repo, "rev-parse", "HEAD");
+        await runGit(repo, "update-index", "--add", "--cacheinfo", `160000,${commit},${name}`);
+        await mkdir(path.join(repo, name), { recursive: true });
+
+        const { files } = (await getDiffPayload(repo))!;
+        expect(files.map((file) => file.path)).toEqual([name]);
+    });
+
+    test("a file name containing another path is not mistaken for that path", async () => {
+        const repo = await trackedRepo();
+        await writeRepoFile(repo, ".gitignore", ".env\n");
+        await writeRepoFile(repo, ".env", "ignored contents\n");
+        await writeRepoFile(repo, "a.js", "one\n");
+        const names = [".env b/1", ".env b/2", "a.js b/logo.bin"];
+        await writeRepoFile(repo, names[0], "");
+        await writeRepoFile(repo, names[1], "");
+        await writeRepoFile(repo, names[2], new Uint8Array([0, 1]));
+        await runGit(repo, "add", ".");
+        await runGit(repo, "commit", "-m", "init");
+        for (const name of names) await rm(path.join(repo, name));
+        await writeRepoFile(repo, "a.js", "one\ntwo\n");
+
+        const { files } = (await getDiffPayload(repo))!;
+        expect(files.map((file) => file.path).sort()).toEqual([
+            ".env b/1",
+            ".env b/2",
+            "a.js",
+            "a.js b/logo.bin",
+        ]);
+        expect(fileByPath(files, "a.js").rawPatch).toContain("+two\n");
+        expect(await getDiffFile(repo, "a.js b/logo.bin")).toMatchObject({ status: "deleted" });
+    });
+
+    test("working tree reads stay inside the repo", async () => {
+        const outside = await outsideFile();
+        const repo = await trackedRepo();
+        await writeRepoFile(repo, "dir/..inside.txt", "inside\n");
+        await symlink(outside, path.join(repo, "link"));
+
+        const relative = path.relative(repo, path.join(outside, "outside.txt"));
+        expect(await readWorkingTreeFile(repo, relative)).toBeNull();
+        expect(await readWorkingTreeFile(repo, "link/outside.txt")).toBeNull();
+        expect(await readWorkingTreeFile(repo, "link")).toBe(outside);
+        expect(await readWorkingTreeFile(repo, "dir/..inside.txt")).toBe("inside\n");
     });
 });
 
