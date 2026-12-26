@@ -351,8 +351,17 @@ describe("hub server", () => {
         ["PATCH", "/api/comments/some-id"],
         ["DELETE", "/api/comments/some-id"],
         ["POST", "/api/not-a-route"],
-    ])("%s %s rejects non-JSON content types", async (method, route) => {
-        for (const type of ["text/plain", "application/x-www-form-urlencoded", undefined]) {
+    ])("%s %s rejects anything but a JSON media type", async (method, route) => {
+        for (const type of [
+            undefined,
+            "text/plain",
+            "application/x-www-form-urlencoded",
+            "text/plain; application/json",
+            "multipart/form-data; boundary=application/json",
+            "text/plain, application/json",
+            "application/jsonp",
+            "; application/json",
+        ]) {
             const res = await fetch(base + route, {
                 method,
                 headers: type ? { "content-type": type } : {},
@@ -360,9 +369,22 @@ describe("hub server", () => {
                     JSON.stringify({ repoRoot: otherRoot, clientId: "c9" }),
                 ),
             });
-            expect(res.status).toBe(415);
+            expect(res.status, `content-type: ${type}`).toBe(415);
             expect(await res.json()).toEqual({ error: "expected application/json" });
         }
+    });
+
+    test.each([
+        "application/json; charset=utf-8",
+        "application/json ; charset=utf-8",
+        "Application/JSON",
+    ])("accepts the JSON content type %s", async (type) => {
+        const res = await postJson(
+            "/api/hub/unregister",
+            { repoId: "nope", clientId: "ghost" },
+            { "content-type": type },
+        );
+        expect(res.status).toBe(200);
     });
 
     test("/api/diff without repo serves the hub repo", async () => {
