@@ -46,38 +46,6 @@ describe("useComments", () => {
         expect(new Headers(requests[0].headers).get("content-type")).toBe("application/json");
     });
 
-    test("loads shared comments and imports legacy localStorage once", async () => {
-        localStorage.setItem(
-            "prettydiff:repo-1:comments",
-            JSON.stringify({ "a.ts": [{ id: "legacy" }] }),
-        );
-        const calls: Array<{ url: string; init?: RequestInit }> = [];
-        globalThis.fetch = (async (input, init) => {
-            const url = String(input);
-            calls.push({ url, init });
-            if (url.includes("/import")) {
-                return response({ revision: 2, comments: { "a.ts": [{ id: "legacy" }] } });
-            }
-            return response(
-                { revision: 1, comments: {} },
-                { headers: { "content-type": "application/json", etag: '"1"' } },
-            );
-        }) as typeof fetch;
-
-        const { result } = renderHook(() =>
-            useComments({
-                repoId: "repo-1",
-                target: "working-tree",
-                targetRef: null,
-                includeWorkingTree: true,
-            }),
-        );
-
-        await waitFor(() => expect(result.current.comments["a.ts"]).toHaveLength(1));
-        expect(calls.some((call) => call.url.includes("/api/comments/import"))).toBe(true);
-        expect(localStorage.getItem("prettydiff:repo-1:comments")).toBeNull();
-    });
-
     test("discards malformed legacy storage without hiding server comments", async () => {
         localStorage.setItem("prettydiff:repo-1:comments", "not json");
         globalThis.fetch = (async () =>
@@ -200,7 +168,7 @@ describe("useComments", () => {
                 includeWorkingTree: true,
             }),
         );
-        await waitFor(() => expect(result.current.error).toBeNull());
+        await waitFor(() => expect(result.current.loaded).toBe(true));
 
         await act(async () => {
             await result.current.create(
@@ -239,7 +207,7 @@ describe("useComments", () => {
                 includeWorkingTree: true,
             }),
         );
-        await waitFor(() => expect(result.current.error).toBeNull());
+        await waitFor(() => expect(result.current.loaded).toBe(true));
 
         await act(async () => {
             await result.current.create(

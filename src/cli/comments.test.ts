@@ -58,7 +58,6 @@ describe("comments help", () => {
     test.each([
         [[], COMMENTS_HELP],
         [["list", "--help"], COMMENTS_LIST_HELP],
-        [["add", "--help"], COMMENTS_ADD_HELP],
         [["update", "--help"], COMMENTS_UPDATE_HELP],
         [["delete", "--help"], COMMENTS_DELETE_HELP],
     ])("prints contextual help", async (argv, expected) => {

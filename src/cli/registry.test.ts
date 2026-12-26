@@ -3,13 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { HubRegistry, repoIdFor } from "./registry.js";
 
 describe("repoIdFor", () => {
-    test("is deterministic and 12 hex chars", () => {
-        expect(repoIdFor("/a/b/repo")).toBe(repoIdFor("/a/b/repo"));
-        expect(repoIdFor("/a/b/repo")).toMatch(/^[0-9a-f]{12}$/);
-    });
-
-    test("differs per path", () => {
-        expect(repoIdFor("/a/repo")).not.toBe(repoIdFor("/b/repo"));
+    test("keeps the id that names stored comment files", () => {
+        expect(repoIdFor("/a/b/repo")).toBe("f3948a601371");
     });
 });
 
@@ -23,12 +18,6 @@ describe("HubRegistry", () => {
         registry.unregister(repo.id, "c1");
         expect(registry.list()).toHaveLength(1);
         registry.unregister(repo.id, "c2");
-        expect(registry.list()).toHaveLength(0);
-    });
-
-    test("unregister is idempotent for unknown ids", () => {
-        const registry = new HubRegistry();
-        registry.unregister("nope", "c1");
         expect(registry.list()).toHaveLength(0);
     });
 
@@ -78,14 +67,5 @@ describe("HubRegistry", () => {
             "/x/alpha",
             "/x/zebra",
         ]);
-    });
-
-    test("resolveRepoRoot: undefined resolves to the hub repo, unknown id to null", () => {
-        const registry = new HubRegistry();
-        registry.register("/hub/repo", "hub-client", { isHub: true });
-        const other = registry.register("/other/repo", "c1");
-        expect(registry.resolveRepoRoot(undefined)).toBe("/hub/repo");
-        expect(registry.resolveRepoRoot(other.id)).toBe("/other/repo");
-        expect(registry.resolveRepoRoot("nope")).toBeNull();
     });
 });

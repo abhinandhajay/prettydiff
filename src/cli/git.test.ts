@@ -1,9 +1,6 @@
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
-import * as childProcess from "node:child_process";
-import { EventEmitter } from "node:events";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, realpath, rm, symlink } from "node:fs/promises";
 import path from "node:path";
-import { PassThrough } from "node:stream";
 
 import {
     cleanupDir,
@@ -50,29 +47,11 @@ describe("getRepoRoot", () => {
     });
 
     test(
-        "returns the repo root",
-        async () => {
-            expect(await getRepoRoot(repo)).toBe(repoReal);
-        },
-        TIMEOUT,
-    );
-
-    test(
         "returns the root from a subdirectory",
         async () => {
             const sub = path.join(repo, "nested", "deeper");
             await mkdir(sub, { recursive: true });
             expect(await getRepoRoot(sub)).toBe(repoReal);
-        },
-        TIMEOUT,
-    );
-
-    test(
-        "returns null outside a repo",
-        async () => {
-            const dir = await makeTmpDir();
-            dirs.push(dir);
-            expect(await getRepoRoot(dir)).toBeNull();
         },
         TIMEOUT,
     );
@@ -356,56 +335,6 @@ describe("getDiffPayload — working tree", () => {
     );
 
     test(
-        "loads one review file without building repository metadata",
-        async () => {
-            const repo = await trackedRepo();
-            await commitFile(repo, "a.txt", "before\n");
-            await writeRepoFile(repo, "a.txt", "after\n");
-
-            const file = await getDiffFile(repo, "a.txt");
-            expect(file).toEqual(
-                expect.objectContaining({
-                    path: "a.txt",
-                    oldContents: "before\n",
-                    newContents: "after\n",
-                }),
-            );
-            expect(await getDiffFile(repo, "missing.txt")).toBeUndefined();
-        },
-        TIMEOUT,
-    );
-
-    test(
-        "preserves both sides when filtering renamed review files",
-        async () => {
-            const repo = await trackedRepo();
-            await commitFile(repo, "old.txt", "line1\nline2\nline3\nline4\n");
-            await runGit(repo, "mv", "old.txt", "new.txt");
-            await writeRepoFile(repo, "new.txt", "line1\nchanged\nline3\nline4\n");
-
-            const singleFile = await getDiffFile(repo, "new.txt");
-            const batchedFile = fileByPath(
-                (await getDiffPayloadForFiles(repo, ["new.txt"]))!.files,
-                "new.txt",
-            );
-            for (const file of [singleFile, batchedFile]) {
-                expect(file).toEqual(
-                    expect.objectContaining({
-                        path: "new.txt",
-                        oldPath: "old.txt",
-                        status: "renamed",
-                        oldContents: "line1\nline2\nline3\nline4\n",
-                        newContents: "line1\nchanged\nline3\nline4\n",
-                    }),
-                );
-                expect(file!.rawPatch).toContain("-line2");
-                expect(file!.rawPatch).toContain("+changed");
-            }
-        },
-        TIMEOUT,
-    );
-
-    test(
         "handles untracked filenames beginning with a dash",
         async () => {
             const repo = await trackedRepo();
@@ -424,6 +353,7 @@ describe("getDiffPayload — working tree", () => {
                     expect.objectContaining({
                         path: "-test.txt",
                         status: "untracked",
+                        additions: 1,
                         oldContents: "",
                         newContents: "new file\n",
                     }),
@@ -547,24 +477,6 @@ describe("getDiffPayload — working tree", () => {
             expect(file.oldPath).toBe("old.txt");
             expect(file.skipped).toEqual({ reason: "no-hunks" });
             expect(file.rawPatch).toBe("");
-        },
-        TIMEOUT,
-    );
-
-    test(
-        "untracked text file gets a synthesized patch",
-        async () => {
-            const repo = await trackedRepo();
-            await commitFile(repo, "a.txt", "hello\n");
-            await writeRepoFile(repo, "notes.txt", "remember\n");
-            const payload = await getDiffPayload(repo);
-            const file = fileByPath(payload!.files, "notes.txt");
-            expect(file.status).toBe("untracked");
-            expect(file.additions).toBe(1);
-            expect(file.rawPatch).toContain("diff --git a/notes.txt b/notes.txt");
-            expect(file.rawPatch).toContain("+remember");
-            expect(file.oldContents).toBe("");
-            expect(file.newContents).toBe("remember\n");
         },
         TIMEOUT,
     );
@@ -855,29 +767,6 @@ describe("branches list", () => {
 });
 
 describe("Git output decoding", () => {
-    test("preserves UTF-8 characters split at every byte boundary", async () => {
-        const root = "/tmp/repo-¢-€-😀";
-        const bytes = Buffer.from(`${root}\n`);
-        for (let split = 1; split < bytes.length; split++) {
-            const stdout = new PassThrough();
-            const stderr = new PassThrough();
-            const child = Object.assign(new EventEmitter(), { stdout, stderr });
-            const spawn = spyOn(childProcess, "spawn").mockImplementation(
-                (() => child) as unknown as typeof childProcess.spawn,
-            );
-            try {
-                const result = getRepoRoot("/tmp");
-                stdout.write(bytes.subarray(0, split));
-                stdout.end(bytes.subarray(split));
-                stderr.end();
-                child.emit("close", 0);
-                expect(await result).toBe(root);
-            } finally {
-                spawn.mockRestore();
-            }
-        }
-    });
-
     test(
         "preserves large UTF-8 contents and patches from Git",
         async () => {

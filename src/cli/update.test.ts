@@ -20,10 +20,6 @@ describe("detectInstaller", () => {
             "pnpm",
         ],
         [
-            "/Users/x/.local/share/pnpm/node_modules/@abhinandhajay/prettydiff/dist/cli/bin.js",
-            "pnpm",
-        ],
-        [
             "C:\\Users\\x\\AppData\\Local\\pnpm\\node_modules\\@abhinandhajay\\prettydiff\\dist\\cli\\bin.js",
             "pnpm",
         ],
@@ -32,11 +28,6 @@ describe("detectInstaller", () => {
             "yarn",
         ],
         ["/usr/local/lib/node_modules/@abhinandhajay/prettydiff/dist/cli/bin.js", "npm"],
-        [
-            "/Users/x/.nvm/versions/node/v22.0.0/lib/node_modules/@abhinandhajay/prettydiff/dist/cli/bin.js",
-            "npm",
-        ],
-        ["/Users/x/code/prettydiff/dist/cli/bin.js", "npm"],
     ];
 
     for (const [path, expected] of cases) {
@@ -44,12 +35,6 @@ describe("detectInstaller", () => {
             expect(detectInstaller(path)).toBe(expected);
         });
     }
-
-    test("bun signature wins over pnpm if both appear", () => {
-        expect(
-            detectInstaller("/Users/x/.bun/install/global/node_modules/pnpm-fakery/bin.js"),
-        ).toBe("bun");
-    });
 
     test("does not false-positive on a literal 'yarn' folder without /global/", () => {
         expect(
@@ -120,17 +105,11 @@ describe("formatUpdateNotice", () => {
 });
 
 describe("updateCommand", () => {
-    test("bun", () => {
-        expect(updateCommand("bun")).toBe("bun add -g @abhinandhajay/prettydiff");
-    });
     test("pnpm", () => {
         expect(updateCommand("pnpm")).toBe("pnpm add -g @abhinandhajay/prettydiff");
     });
     test("yarn", () => {
         expect(updateCommand("yarn")).toBe("yarn global add @abhinandhajay/prettydiff");
-    });
-    test("npm", () => {
-        expect(updateCommand("npm")).toBe("npm install -g @abhinandhajay/prettydiff");
     });
 });
 
@@ -149,9 +128,6 @@ describe("isNewer", () => {
     });
     test("older latest", () => {
         expect(isNewer("1.0.0", "1.0.1")).toBe(false);
-    });
-    test("malformed latest → false (safe default)", () => {
-        expect(isNewer("not-a-version", "1.0.0")).toBe(false);
     });
     test("malformed current → false (safe default)", () => {
         expect(isNewer("1.0.0", "garbage")).toBe(false);

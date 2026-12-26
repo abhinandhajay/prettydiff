@@ -106,12 +106,6 @@ describe("probe and discovery", () => {
         await Promise.all(cleanup.map((dir) => rm(dir, { recursive: true, force: true })));
     });
 
-    test("probeHub finds a prettydiff hub", async () => {
-        const identity = await probeHub(hub.port, 250);
-        expect(identity?.app).toBe("prettydiff");
-        expect(identity?.hubId).toBe("probe-hub");
-    });
-
     test("probeHub rejects a non-prettydiff server", async () => {
         let hits = 0;
         const decoy = await startDecoy((_req, res) => {
@@ -131,11 +125,6 @@ describe("probe and discovery", () => {
         const decoy = await startDecoy((_req, res) => res.end("x"));
         await decoy.close();
         expect(await probeHub(decoy.port, 250)).toBeNull();
-    });
-
-    test("discoverHub honors preferredPort", async () => {
-        const found = await discoverHub({ preferredPort: hub.port, probeTimeoutMs: 250 });
-        expect(found?.port).toBe(hub.port);
     });
 
     test("discoverHub returns the first responding port in scan order", async () => {

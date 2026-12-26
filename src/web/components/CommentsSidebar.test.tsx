@@ -77,18 +77,12 @@ describe("CommentsPanelContent", () => {
     test("shows the empty state when there are no comments", () => {
         setup({ comments: {}, totalCount: 0 });
         expect(screen.getByText("Hover a line, tap +, leave a note.")).toBeInTheDocument();
-        expect(screen.queryByText("a.ts")).not.toBeInTheDocument();
     });
 
     test("groups by file sorted by path, comments sorted by line", () => {
         setup({});
-        const labels = screen.getAllByText(/^L\d+$/).map((el) => el.textContent);
-        expect(labels).toEqual(["L2", "L3", "L1", "L5"]);
-        const aHeader = screen.getByText("a.ts");
-        const bHeader = screen.getByText("b.ts");
-        expect(
-            aHeader.compareDocumentPosition(bHeader) & Node.DOCUMENT_POSITION_FOLLOWING,
-        ).toBeTruthy();
+        const labels = screen.getAllByText(/^(L\d+|[ab]\.ts)$/).map((el) => el.textContent);
+        expect(labels).toEqual(["a.ts", "L2", "L3", "b.ts", "L1", "L5"]);
     });
 
     test("stale comments get an outdated badge, disabled checkbox, and no edit button", () => {
