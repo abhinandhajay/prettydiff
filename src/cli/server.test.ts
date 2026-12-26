@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { once } from "node:events";
 import { symlink } from "node:fs/promises";
+import { connect } from "node:net";
 import os from "node:os";
 import path from "node:path";
 
@@ -221,6 +223,19 @@ describe("close", () => {
         const srv = await startTestServer(repo);
         await srv.close();
         await expect(fetch(`${srv.url}/api/diff`)).rejects.toThrow();
+    });
+
+    test("cuts a half-sent request that is still open", async () => {
+        const srv = await startTestServer(repo);
+        const socket = connect(srv.port, "127.0.0.1");
+        socket.on("error", () => {});
+        await once(socket, "connect");
+        socket.write("GET /api/hub HTTP/1.1\r\nHost: 127");
+        // Let the server accept the connection before it shuts down.
+        await (await fetch(`${srv.url}/api/hub`)).text();
+        const closed = once(socket, "close");
+        await srv.close();
+        await closed;
     });
 });
 
