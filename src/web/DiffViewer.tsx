@@ -393,20 +393,9 @@ export function DiffViewer({
                             ),
                     );
                     if (mode === "initial") {
-                        setOpenMap(Object.fromEntries(p.files.map((f) => [f.path, true])));
-                        if (p.files[0]) setActivePath(p.files[0].path);
-                    } else {
-                        const present = new Set(p.files.map((f) => f.path));
-                        setOpenMap((prev) =>
-                            Object.fromEntries(
-                                p.files.map((f) => [f.path, ownValue(prev, f.path) ?? true]),
-                            ),
-                        );
-                        setActivePath((prev) =>
-                            prev && present.has(prev) ? prev : (p.files[0]?.path ?? null),
-                        );
+                        setOpenMap({});
+                        setInitialLoadPending(false);
                     }
-                    if (mode === "initial") setInitialLoadPending(false);
                 })
                 .catch((e) => {
                     if (loadId !== loadIdRef.current) return;
@@ -456,16 +445,6 @@ export function DiffViewer({
     const setOpen = useCallback((path: string, open: boolean) => {
         setOpenMap((m) => ({ ...m, [path]: open }));
     }, []);
-
-    const expandAll = useCallback(() => {
-        if (!payload) return;
-        setOpenMap(Object.fromEntries(payload.files.map((f) => [f.path, true])));
-    }, [payload]);
-
-    const collapseAll = useCallback(() => {
-        if (!payload) return;
-        setOpenMap(Object.fromEntries(payload.files.map((f) => [f.path, false])));
-    }, [payload]);
 
     const fileScrollCancelRef = useRef<(() => void) | null>(null);
     const scrollToFile = useCallback((path: string) => {
@@ -806,8 +785,10 @@ export function DiffViewer({
                 onViewModeChange={setViewMode}
                 wrap={wrap}
                 onWrapChange={setWrap}
-                onExpandAll={expandAll}
-                onCollapseAll={collapseAll}
+                onExpandAll={() => setOpenMap({})}
+                onCollapseAll={() =>
+                    setOpenMap(Object.fromEntries(payload.files.map((f) => [f.path, false])))
+                }
                 allExpanded={allExpanded}
                 onReload={reload}
                 isReloading={isReloading}
