@@ -2,7 +2,7 @@ import { commentsForPath } from "@/lib/comments";
 import { diffQuery } from "@/lib/fetchDiff";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import type { DiffOptions } from "@/lib/fetchDiff";
+import type { FetchDiffOptions } from "@/lib/fetchDiff";
 import type { CommentMap, CommentSnapshot, DiffComment, DraftLine } from "@/lib/types";
 
 interface PendingComment {
@@ -55,7 +55,7 @@ async function jsonRequest(url: string, init: RequestInit): Promise<CommentSnaps
     return body;
 }
 
-export function useComments(options: DiffOptions) {
+export function useComments(options: FetchDiffOptions) {
     const [comments, setComments] = useState<CommentMap>({});
     const [error, setError] = useState<string | null>(null);
     const [loadedScope, setLoadedScope] = useState<string | null>(null);
@@ -64,10 +64,10 @@ export function useComments(options: DiffOptions) {
     const pendingRef = useRef(new Map<string, PendingComment>());
     const migratedLegacyKeysRef = useRef(new Set<string>());
     const optionsRef = useRef(options);
-    const activeScopeRef = useRef(diffQuery(options));
+    const scope = diffQuery(options);
+    const activeScopeRef = useRef(scope);
     const loadSerialRef = useRef(0);
     const appliedLoadSerialRef = useRef(0);
-    const scope = diffQuery(options);
     const [prevScope, setPrevScope] = useState(scope);
     if (prevScope !== scope) {
         setPrevScope(scope);

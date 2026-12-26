@@ -16,7 +16,7 @@ import {
     formatCommentsForCopy,
     reconcileCommentSelection,
 } from "@/lib/comments";
-import { fetchDiff, FetchDiffError } from "@/lib/fetchDiff";
+import { diffQuery, fetchDiff, FetchDiffError } from "@/lib/fetchDiff";
 import { fileCardId } from "@/lib/slug";
 import { sortFilesForTree } from "@/lib/treeSort";
 import { useComments } from "@/lib/useComments";
@@ -229,7 +229,7 @@ export function DiffViewer({
         leftPanelOpen ? `${leftPanelSize}px` : `${COLLAPSED_LEFT_PANEL_WIDTH}px`,
     );
 
-    const commentSelectionScope = `${repoId ?? ""}\0${target}\0${targetRef ?? ""}\0${includeWorkingTree}`;
+    const commentSelectionScope = diffQuery({ repoId, target, targetRef, includeWorkingTree });
     useEffect(() => {
         if (!commentsLoaded) return;
         const activeIds = allCommentIds(comments);

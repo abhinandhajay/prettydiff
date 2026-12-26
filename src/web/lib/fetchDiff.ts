@@ -1,6 +1,6 @@
 import type { DiffPayload } from "./types";
 
-export interface DiffOptions {
+export interface FetchDiffOptions {
     target: "working-tree" | "branch";
     targetRef?: string | null;
     includeWorkingTree?: boolean;
@@ -17,7 +17,7 @@ export class FetchDiffError extends Error {
 }
 
 /** Names a diff. /api/diff and /api/comments must get the same one, or comments show as stale. */
-export function diffQuery(options: DiffOptions): string {
+export function diffQuery(options: FetchDiffOptions): string {
     const params = new URLSearchParams({ target: options.target });
     if (options.repoId) params.set("repo", options.repoId);
     if (options.target === "branch" && options.targetRef) {
@@ -27,7 +27,7 @@ export function diffQuery(options: DiffOptions): string {
     return params.toString();
 }
 
-export async function fetchDiff(options: DiffOptions): Promise<DiffPayload> {
+export async function fetchDiff(options: FetchDiffOptions): Promise<DiffPayload> {
     const fixture = new URLSearchParams(window.location.search).get("fixture");
     const fixtureParam = fixture ? `&fixture=${encodeURIComponent(fixture)}` : "";
     const r = await fetch(`/api/diff?${diffQuery(options)}${fixtureParam}`);

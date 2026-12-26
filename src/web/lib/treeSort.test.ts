@@ -16,9 +16,8 @@ async function sidebarOrder(files: ParsedFile[]): Promise<string[]> {
         createElement(FileTreePanelContent, { files, activePath: null, onScrollTo: () => {} }),
     );
     return waitFor(() => {
-        const rows = [...container.querySelectorAll("*")].flatMap((el) => [
-            ...(el.shadowRoot?.querySelectorAll<HTMLElement>('[data-item-type="file"]') ?? []),
-        ]);
+        const tree = container.querySelector("file-tree-container")!.shadowRoot!;
+        const rows = [...tree.querySelectorAll<HTMLElement>('[data-item-type="file"]')];
         expect(rows).toHaveLength(files.length);
         return rows.map((row) => row.dataset.itemPath!.replace(" (file)", ""));
     });
@@ -42,7 +41,7 @@ describe("sortFilesForTree", () => {
     });
 
     it("keeps both entries when a file changes type", () => {
-        const files = [file("b"), file("a"), file("a")];
-        expect(sortFilesForTree(files)).toEqual([files[1]!, files[2]!, files[0]!]);
+        const files = ["b", "a", "a"].map(file);
+        expect(sortFilesForTree(files).map((f) => f.path)).toEqual(["a", "a", "b"]);
     });
 });
