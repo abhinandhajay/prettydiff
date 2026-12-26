@@ -388,20 +388,15 @@ function parseGitPatch(block: string): parseDiffLib.File[] {
     return parsed;
 }
 
-function inferStatus(parsed: parseDiffLib.File, isUntracked: boolean): FileStatus {
+function inferStatus(
+    parsed: parseDiffLib.File,
+    oldPath: string | undefined,
+    isUntracked: boolean,
+): FileStatus {
     if (isUntracked) return "untracked";
     if (parsed.new) return "added";
     if (parsed.deleted) return "deleted";
-    if (
-        parsed.from &&
-        parsed.to &&
-        parsed.from !== parsed.to &&
-        parsed.from !== "/dev/null" &&
-        parsed.to !== "/dev/null"
-    ) {
-        return "renamed";
-    }
-    return "modified";
+    return oldPath ? "renamed" : "modified";
 }
 
 function normalizePath(parsed: parseDiffLib.File): {
@@ -420,18 +415,17 @@ function parseFileBlock(block: string, isUntracked: boolean): ParsedFile[] {
     const isBinary = /^Binary files .* differ$/m.test(block);
     return parseGitPatch(block).map((parsed) => {
         const { path: filePath, oldPath } = normalizePath(parsed);
-        const hasHunks = (parsed.chunks?.length ?? 0) > 0;
         const skipped: ParsedFile["skipped"] = isBinary
             ? { reason: "binary" }
-            : !hasHunks
+            : parsed.chunks.length === 0
               ? { reason: "no-hunks" }
               : undefined;
         return {
             path: filePath,
             oldPath,
-            status: inferStatus(parsed, isUntracked),
-            additions: parsed.additions ?? 0,
-            deletions: parsed.deletions ?? 0,
+            status: inferStatus(parsed, oldPath, isUntracked),
+            additions: parsed.additions,
+            deletions: parsed.deletions,
             rawPatch: skipped ? "" : block,
             ...(isBinary ? { binary: true } : {}),
             skipped,
@@ -553,7 +547,7 @@ async function buildDiffPayload(
 
     await Promise.all(
         files.map(async (file) => {
-            if (file.skipped || file.binary) return;
+            if (file.skipped) return;
             const sides = await loadFileSides(repoRoot, file, baseRef, newRef);
             if (sides === "too-large") {
                 file.rawPatch = "";
