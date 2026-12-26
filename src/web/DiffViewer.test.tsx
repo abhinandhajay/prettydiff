@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+    act,
+    fireEvent,
+    render,
+    screen,
+    waitFor,
+    waitForElementToBeRemoved,
+} from "@testing-library/react";
 
 import { DiffViewer } from "./DiffViewer";
 
@@ -117,3 +124,39 @@ test("ignores an outstanding failure after unmount", async () => {
     await act(async () => resolve(new Response(null, { status: 404 })));
     expect(unknownRepos).toBe(0);
 });
+
+async function largeDiffPrepared() {
+    await screen.findByText("Preparing large diff");
+    await waitForElementToBeRemoved(() => screen.queryByText("Preparing large diff"), {
+        timeout: 5000,
+    });
+}
+
+test("shows a second large diff that shares files with the first", async () => {
+    let calls = 0;
+    const contents = "changed\n".repeat(6000);
+    mockDiff(() => {
+        calls++;
+        return json({
+            ...payload,
+            branches: [{ name: "main", current: true }],
+            files: [
+                {
+                    path: "big.txt",
+                    status: "added",
+                    additions: 6000,
+                    deletions: 0,
+                    rawPatch: `@@ -0,0 +1,6000 @@\n${contents.replace(/^(?=.)/gm, "+")}`,
+                    oldContents: "",
+                    newContents: contents,
+                },
+            ],
+        });
+    });
+    render(<DiffViewer {...props} />);
+    await largeDiffPrepared();
+
+    fireEvent.click(screen.getByRole("radio", { name: /relative to a base branch/ }));
+    await largeDiffPrepared();
+    expect(calls).toBe(2);
+}, 15_000);
