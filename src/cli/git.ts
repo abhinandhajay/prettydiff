@@ -10,18 +10,12 @@ const NULL_DEVICE = process.platform === "win32" ? "NUL" : "/dev/null";
 const MAX_UNTRACKED_BYTES = 512 * 1024;
 const MAX_CONTENT_BYTES = 512 * 1024;
 
-interface RunResult {
-    stdout: string;
-    stderr: string;
-    code: number;
-}
-
 function run(
     cmd: string,
     args: string[],
     cwd: string,
     allowedExitCodes: number[] = [0],
-): Promise<RunResult> {
+): Promise<string> {
     return new Promise((resolve, reject) => {
         const child = spawn(cmd, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
         let stdout = "";
@@ -34,7 +28,7 @@ function run(
         child.on("close", (code: number | null) => {
             const c = code ?? 0;
             if (allowedExitCodes.includes(c)) {
-                resolve({ stdout, stderr, code: c });
+                resolve(stdout);
             } else {
                 reject(
                     new Error(
@@ -48,8 +42,7 @@ function run(
 
 export async function getRepoRoot(cwd: string): Promise<string | null> {
     try {
-        const r = await run("git", ["rev-parse", "--show-toplevel"], cwd);
-        return r.stdout.trim() || null;
+        return (await run("git", ["rev-parse", "--show-toplevel"], cwd)).trim() || null;
     } catch {
         return null;
     }
@@ -68,13 +61,12 @@ export async function canonicalRepoRoot(cwd: string): Promise<string | null> {
 
 export async function getBranch(cwd: string): Promise<string> {
     try {
-        const r = await run("git", ["rev-parse", "--abbrev-ref", "HEAD"], cwd);
-        return r.stdout.trim();
+        return (await run("git", ["rev-parse", "--abbrev-ref", "HEAD"], cwd)).trim();
     } catch {
         // Before the first commit HEAD only resolves as a symbolic ref.
         try {
-            const r = await run("git", ["symbolic-ref", "--short", "-q", "HEAD"], cwd);
-            return r.stdout.trim() || "(detached)";
+            const symbolicRef = await run("git", ["symbolic-ref", "--short", "-q", "HEAD"], cwd);
+            return symbolicRef.trim() || "(detached)";
         } catch {
             return "(detached)";
         }
@@ -83,14 +75,14 @@ export async function getBranch(cwd: string): Promise<string> {
 
 async function getBranches(cwd: string, currentBranch: string): Promise<BranchRef[]> {
     try {
-        const r = await run(
+        const refs = await run(
             "git",
             ["for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes"],
             cwd,
         );
         const seen = new Set<string>();
         const branches: BranchRef[] = [];
-        for (const line of r.stdout.split("\n")) {
+        for (const line of refs.split("\n")) {
             const name = line.trim();
             if (!name || name.endsWith("/HEAD") || seen.has(name)) continue;
             seen.add(name);
@@ -114,8 +106,7 @@ async function getBranches(cwd: string, currentBranch: string): Promise<BranchRe
 
 async function getHead(cwd: string): Promise<string> {
     try {
-        const r = await run("git", ["rev-parse", "--short", "HEAD"], cwd);
-        return r.stdout.trim();
+        return (await run("git", ["rev-parse", "--short", "HEAD"], cwd)).trim();
     } catch {
         return "";
     }
@@ -127,7 +118,7 @@ async function getTrackedDiff(
     newRef: string | null,
     filePaths?: string[],
 ): Promise<string> {
-    const r = await run(
+    const patch = await run(
         "git",
         [
             ...(filePaths ? ["--literal-pathspecs"] : []),
@@ -144,7 +135,7 @@ async function getTrackedDiff(
         ],
         cwd,
     );
-    return normalizeLineEndings(r.stdout);
+    return normalizeLineEndings(patch);
 }
 
 async function includeRenamePairs(
@@ -154,7 +145,7 @@ async function includeRenamePairs(
     filePaths: string[],
 ): Promise<string[]> {
     const requestedPaths = new Set(filePaths);
-    const r = await run(
+    const nameStatus = await run(
         "git",
         [
             "diff",
@@ -167,7 +158,7 @@ async function includeRenamePairs(
         ],
         cwd,
     );
-    const fields = r.stdout.split("\0");
+    const fields = nameStatus.split("\0");
     for (let index = 0; index < fields.length;) {
         const status = fields[index++];
         if (!status) continue;
@@ -186,10 +177,9 @@ async function includeRenamePairs(
 
 async function getFileAtRef(cwd: string, ref: string, relPath: string): Promise<string | null> {
     try {
-        // exit 128 means the path doesn't exist at the ref (e.g. an added file).
-        const r = await run("git", ["show", `${ref}:${relPath}`], cwd, [0, 128]);
-        return r.code === 0 ? r.stdout : null;
+        return await run("git", ["show", `${ref}:${relPath}`], cwd);
     } catch {
+        // exit 128 means the path doesn't exist at the ref (e.g. an added file).
         return null;
     }
 }
@@ -250,7 +240,7 @@ async function loadFileSides(
 }
 
 async function getUntrackedFiles(cwd: string, filePaths?: string[]): Promise<string[]> {
-    const r = await run(
+    const paths = await run(
         "git",
         [
             ...(filePaths ? ["--literal-pathspecs"] : []),
@@ -262,8 +252,7 @@ async function getUntrackedFiles(cwd: string, filePaths?: string[]): Promise<str
         ],
         cwd,
     );
-    if (!r.stdout) return [];
-    return r.stdout.split("\0").filter(Boolean);
+    return paths.split("\0").filter(Boolean);
 }
 
 async function synthesizeUntrackedPatch(
@@ -315,7 +304,7 @@ async function synthesizeUntrackedPatch(
         return { patch, tooLarge: true };
     }
 
-    const r = await run(
+    const patch = await run(
         "git",
         [
             "diff",
@@ -331,9 +320,7 @@ async function synthesizeUntrackedPatch(
         cwd,
         [0, 1],
     );
-    if (!r.stdout) return { patch: "" };
-
-    return { patch: normalizeLineEndings(r.stdout) };
+    return { patch: normalizeLineEndings(patch) };
 }
 
 function splitCombinedPatch(combined: string): string[] {
@@ -477,11 +464,9 @@ async function resolveTargetRef(
 
 async function resolveMergeBase(cwd: string, targetRef: string): Promise<string | null> {
     try {
-        // exit 1 means no common ancestor (unrelated histories).
-        const r = await run("git", ["merge-base", targetRef, "HEAD"], cwd, [0, 1]);
-        const sha = r.stdout.trim();
-        return r.code === 0 && sha ? sha : null;
+        return (await run("git", ["merge-base", targetRef, "HEAD"], cwd)).trim() || null;
     } catch {
+        // exit 1 means no common ancestor (unrelated histories).
         return null;
     }
 }
@@ -532,7 +517,7 @@ async function buildDiffPayload(
     // An unborn repo has no commits, so diff against the empty tree instead of HEAD.
     const emptyTree = head
         ? null
-        : (await run("git", ["hash-object", "-t", "tree", "--stdin"], repoRoot)).stdout.trim();
+        : (await run("git", ["hash-object", "-t", "tree", "--stdin"], repoRoot)).trim();
     const includeWorkingTree = target !== "branch" || (requestedOptions.includeWorkingTree ?? true);
     // An orphan branch can still compare its working tree against a committed
     // target branch, but it has no commits of its own to compare.
