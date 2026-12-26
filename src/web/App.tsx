@@ -11,8 +11,8 @@ import type { RepoInfo } from "@/lib/types";
 
 type RepoListState =
     | { kind: "loading" }
-    // The hub API is unavailable (e.g. an older server): fall back to the
-    // single-repo viewer with legacy storage keys and no dropdown.
+    // The first repo list request failed: show the hub's own repo, without the
+    // dropdown and with unscoped storage keys, until a later refresh succeeds.
     | { kind: "unavailable" }
     | { kind: "ready"; hubId: string; repos: RepoInfo[] };
 

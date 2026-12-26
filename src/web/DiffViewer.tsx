@@ -160,8 +160,8 @@ interface DiffViewerProps {
     reconnecting: boolean;
 }
 
-// Per-repo state gets keys scoped by repo id; without an id (single-repo
-// fallback against an old server) the legacy unscoped keys apply.
+// Per-repo state gets keys scoped by repo id. There is no id while the repo
+// list is unavailable, so the unscoped keys apply.
 function storageKey(repoId: string | undefined, name: string): string {
     return repoId ? `prettydiff:${repoId}:${name}` : `prettydiff:${name}`;
 }
