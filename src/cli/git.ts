@@ -434,6 +434,62 @@ function parseFileBlock(block: string, isUntracked: boolean): ParsedFile[] {
     });
 }
 
+// Git writes a type change, such as a file replaced by a symlink, as a deletion
+// followed by an addition of the same path.
+function joinTypeChanges(files: ParsedFile[]): ParsedFile[] {
+    const joined: ParsedFile[] = [];
+    for (const file of files) {
+        const previous = joined.at(-1);
+        if (
+            previous?.path === file.path &&
+            previous.status === "deleted" &&
+            file.status === "added"
+        ) {
+            joined[joined.length - 1] = joinTypeChange(previous, file);
+        } else {
+            joined.push(file);
+        }
+    }
+    return joined;
+}
+
+function joinTypeChange(removed: ParsedFile, added: ParsedFile): ParsedFile {
+    const entry = {
+        path: added.path,
+        status: "modified" as const,
+        additions: added.additions,
+        deletions: removed.deletions,
+    };
+    // A side with no preview must not hide the other one, so a link target still shows
+    // when the old file was binary, and the old target when the new file is empty.
+    const newIsEmpty = added.skipped?.reason === "no-hunks" && removed.rawPatch;
+    if (added.skipped && !newIsEmpty) {
+        return { ...entry, rawPatch: "", skipped: added.skipped };
+    }
+    return {
+        ...entry,
+        rawPatch: joinTypeChangePatches(removed.rawPatch, added.rawPatch),
+        oldContents: removed.oldContents ?? "",
+        newContents: added.newContents ?? "",
+    };
+}
+
+function joinTypeChangePatches(removed: string, added: string): string {
+    if (!removed || !added) return removed || added;
+    const [header, oldMode, , from, , oldHunk, ...oldBody] = removed.split("\n");
+    const [, newMode, , , to, newHunk, ...newBody] = added.split("\n");
+    return [
+        header,
+        oldMode.replace("deleted file", "old"),
+        newMode.replace("new file", "new"),
+        from,
+        to,
+        `@@ ${oldHunk.split(" ")[1]} ${newHunk.split(" ")[2]} @@`,
+        ...oldBody.slice(0, -1),
+        ...newBody,
+    ].join("\n");
+}
+
 async function isCommit(cwd: string, ref: string): Promise<boolean> {
     try {
         await run("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], cwd);
@@ -569,6 +625,6 @@ async function buildDiffPayload(
         ...(targetRef ? { targetRef } : {}),
         ...(mergeBase ? { mergeBase } : {}),
         ...(target === "branch" ? { includeWorkingTree } : {}),
-        files,
+        files: joinTypeChanges(files),
     };
 }

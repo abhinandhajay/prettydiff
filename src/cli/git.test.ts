@@ -654,6 +654,111 @@ describe("branches list", () => {
     });
 });
 
+describe("a tracked path that changes type", () => {
+    const branch = { target: "branch" as const, targetRef: "main", includeWorkingTree: false };
+
+    async function swap(repo: string, to: "symlink" | "file"): Promise<void> {
+        await rm(path.join(repo, "entry"));
+        if (to === "symlink") await symlink("new-target", path.join(repo, "entry"));
+        else await writeRepoFile(repo, "entry", "one\ntwo\n");
+    }
+
+    for (const to of ["symlink", "file"] as const) {
+        const contents = { symlink: "new-target", file: "one\ntwo\n" };
+        const from = to === "symlink" ? "file" : "symlink";
+        const modes = { symlink: "120000", file: "100644" };
+
+        test.each(["unstaged", "staged", "committed"])(
+            `${from} replaced by a ${to} is one modified entry when %s`,
+            async (state) => {
+                const repo = await trackedRepo();
+                if (from === "file") await writeRepoFile(repo, "entry", contents.file);
+                else await symlink(contents.symlink, path.join(repo, "entry"));
+                await runGit(repo, "add", "entry");
+                await commitFile(repo, "z.txt", "z\n");
+                await runGit(repo, "checkout", "-b", "feature");
+                await swap(repo, to);
+                await writeRepoFile(repo, "z.txt", "changed\n");
+                if (state !== "unstaged") await runGit(repo, "add", "entry", "z.txt");
+                if (state === "committed") await runGit(repo, "commit", "-m", "swap");
+                const options = state === "committed" ? branch : {};
+
+                const { files } = (await getDiffPayload(repo, options))!;
+                expect(files.map((file) => file.path)).toEqual(["entry", "z.txt"]);
+                const entry = files[0];
+                expect(entry).toMatchObject({
+                    status: "modified",
+                    additions: to === "file" ? 2 : 1,
+                    deletions: from === "file" ? 2 : 1,
+                    oldContents: contents[from],
+                    newContents: contents[to],
+                });
+                expect(entry.oldPath).toBeUndefined();
+                expect(entry.rawPatch).toContain(
+                    `old mode ${modes[from]}\nnew mode ${modes[to]}\n--- a/entry\n+++ b/entry\n`,
+                );
+                expect(await getDiffFile(repo, "entry", options)).toEqual(entry);
+                expect((await getDiffPayloadForFiles(repo, ["entry"], options))!.files).toEqual([
+                    entry,
+                ]);
+
+                for (const [side, lineText, lineType] of [
+                    ["deletions", contents[from].split("\n")[0], "change-deletion"],
+                    ["additions", contents[to].split("\n")[0], "change-addition"],
+                ] as const) {
+                    const comment = createValidatedComment(entry, {
+                        filePath: "entry",
+                        side,
+                        lineNumber: 1,
+                        body: "review",
+                        author: { kind: "agent" },
+                    });
+                    expect(comment).toMatchObject({ lineText, lineType });
+                }
+            },
+        );
+    }
+
+    test.each([
+        ["an empty", ""],
+        ["a binary", "\0\x01"],
+        ["an oversized", "x\n".repeat(300 * 1024)],
+    ])("the link target still shows when it replaces %s file", async (_name, contents) => {
+        const repo = await trackedRepo();
+        await commitFile(repo, "entry", contents);
+        await swap(repo, "symlink");
+        const { files } = (await getDiffPayload(repo))!;
+        expect(files).toHaveLength(1);
+        expect(files[0]).toMatchObject({
+            path: "entry",
+            status: "modified",
+            additions: 1,
+            oldContents: "",
+            newContents: "new-target",
+        });
+        expect(files[0].skipped).toBeUndefined();
+        expect(files[0].rawPatch).toContain("+new-target\n");
+    });
+
+    test("a symlink replaced by an empty or binary file is listed once", async () => {
+        const repo = await trackedRepo();
+        await symlink("old-target", path.join(repo, "entry"));
+        await runGit(repo, "add", "entry");
+        await runGit(repo, "commit", "-m", "link");
+        await rm(path.join(repo, "entry"));
+        await writeRepoFile(repo, "entry", "");
+        const empty = (await getDiffPayload(repo))!.files;
+        expect(empty).toHaveLength(1);
+        expect(empty[0]).toMatchObject({ oldContents: "old-target", newContents: "" });
+        expect(empty[0].skipped).toBeUndefined();
+
+        await writeRepoFile(repo, "entry", "\0\x01");
+        const binary = (await getDiffPayload(repo))!.files;
+        expect(binary).toHaveLength(1);
+        expect(binary[0]).toMatchObject({ status: "modified", skipped: { reason: "binary" } });
+    });
+});
+
 describe("paths taken from a patch", () => {
     async function outsideFile(): Promise<string> {
         const outside = await makeTmpDir();
