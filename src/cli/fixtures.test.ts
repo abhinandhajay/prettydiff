@@ -16,7 +16,6 @@ describe("fixture payload shape", () => {
         expect(typeof payload.repoRoot).toBe("string");
         expect(typeof payload.branch).toBe("string");
         expect(typeof payload.head).toBe("string");
-        expect(Number.isNaN(Date.parse(payload.generatedAt))).toBe(false);
         expect(["working-tree", "branch"]).toContain(payload.target);
 
         expect(Array.isArray(payload.branches)).toBe(true);

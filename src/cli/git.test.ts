@@ -92,9 +92,15 @@ describe("Git-quoted paths", () => {
             }),
         ).toMatchObject({ path: name, newContents: "new\n" });
         await writeRepoFile(repo, name, new Uint8Array([0, 1, 2]));
-        expect(await getDiffFile(repo, name)).toMatchObject({ path: name, binary: true });
+        expect(await getDiffFile(repo, name)).toMatchObject({
+            path: name,
+            skipped: { reason: "binary" },
+        });
         await runGit(repo, "config", "core.quotePath", "false");
-        expect(await getDiffFile(repo, name)).toMatchObject({ path: name, binary: true });
+        expect(await getDiffFile(repo, name)).toMatchObject({
+            path: name,
+            skipped: { reason: "binary" },
+        });
     });
 
     for (const name of names) {
@@ -239,7 +245,6 @@ describe("getDiffPayload — working tree", () => {
         expect(payload.targetRef).toBeUndefined();
         expect(payload.mergeBase).toBeUndefined();
         expect(payload.includeWorkingTree).toBeUndefined();
-        expect(Number.isNaN(Date.parse(payload.generatedAt))).toBe(false);
         expect(payload.branches).toEqual([{ name: "main", current: true }]);
     });
 
@@ -490,7 +495,6 @@ describe("getDiffPayload — working tree", () => {
         const payload = await getDiffPayload(repo);
         const file = fileByPath(payload!.files, "blob.bin");
         expect(file.status).toBe("untracked");
-        expect(file.binary).toBe(true);
         expect(file.skipped).toEqual({ reason: "binary" });
         expect(file.rawPatch).toBe("");
     });
@@ -502,7 +506,6 @@ describe("getDiffPayload — working tree", () => {
         const payload = await getDiffPayload(repo);
         const file = fileByPath(payload!.files, "big.txt");
         expect(file.status).toBe("untracked");
-        expect(file.binary).toBeUndefined();
         expect(file.additions).toBe(0);
         expect(file.skipped).toEqual({ reason: "too-large" });
         expect(file.rawPatch).toBe("");

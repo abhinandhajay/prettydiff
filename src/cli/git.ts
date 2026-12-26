@@ -202,7 +202,6 @@ function normalizeLineEndings(contents: string): string {
 interface FileSides {
     oldContents: string;
     newContents: string;
-    sizeBytes: number;
 }
 
 async function loadFileSides(
@@ -234,7 +233,6 @@ async function loadFileSides(
     return {
         oldContents: normalizeLineEndings(oldContents),
         newContents: normalizeLineEndings(newContents),
-        sizeBytes,
     };
 }
 
@@ -427,7 +425,6 @@ function parseFileBlock(block: string, isUntracked: boolean): ParsedFile[] {
             additions: parsed.additions,
             deletions: parsed.deletions,
             rawPatch: skipped ? "" : block,
-            ...(isBinary ? { binary: true } : {}),
             skipped,
         };
     });
@@ -568,7 +565,6 @@ async function buildDiffPayload(
         ...(targetRef ? { targetRef } : {}),
         ...(mergeBase ? { mergeBase } : {}),
         ...(target === "branch" ? { includeWorkingTree } : {}),
-        generatedAt: new Date().toISOString(),
         files,
     };
 }

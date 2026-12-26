@@ -20,8 +20,7 @@ export interface ParsedFile {
     rawPatch: string;
     oldContents?: string;
     newContents?: string;
-    binary?: boolean;
-    skipped?: { reason: "binary" | "too-large" | "no-hunks"; sizeBytes?: number };
+    skipped?: { reason: "binary" | "too-large" | "no-hunks" };
 }
 
 export interface DiffPayload {
@@ -33,7 +32,6 @@ export interface DiffPayload {
     targetRef?: string;
     mergeBase?: string;
     includeWorkingTree?: boolean;
-    generatedAt: string;
     files: ParsedFile[];
 }
 

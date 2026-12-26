@@ -28,7 +28,6 @@ const payload: DiffPayload = {
     target: "working-tree",
     branches: [],
     head: "abc123",
-    generatedAt: "2026-09-11T00:00:00Z",
 };
 
 function json(body: unknown) {
