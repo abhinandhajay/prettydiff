@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import os from "node:os";
 
 import mri from "mri";
@@ -71,13 +72,8 @@ export function parseArgs(argv: string[]): Args {
 }
 
 async function readVersion(): Promise<string> {
-    try {
-        const url = new URL("../../package.json", import.meta.url);
-        const text = await (await import("node:fs/promises")).readFile(url, "utf8");
-        return JSON.parse(text).version ?? "0.0.0";
-    } catch {
-        return "0.0.0";
-    }
+    const url = new URL("../../package.json", import.meta.url);
+    return JSON.parse(await readFile(url, "utf8")).version;
 }
 
 export async function main(argv: string[], options: MainOptions = {}): Promise<number> {
