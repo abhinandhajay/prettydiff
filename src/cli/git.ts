@@ -60,6 +60,7 @@ export async function canonicalRepoRoot(cwd: string): Promise<string | null> {
 
 export async function getBranch(cwd: string): Promise<string> {
     try {
+        // Prints an empty name when a branch is itself called HEAD.
         return (await run("git", ["rev-parse", "--abbrev-ref", "HEAD"], cwd)).trim();
     } catch {
         // Before the first commit HEAD only resolves as a symbolic ref.
@@ -90,16 +91,12 @@ async function getBranches(cwd: string, currentBranch: string): Promise<BranchRe
                 ...(name === currentBranch ? { current: true } : {}),
             });
         }
-        if (currentBranch && currentBranch !== "HEAD" && currentBranch !== "(detached)") {
-            if (!seen.has(currentBranch)) {
-                branches.unshift({ name: currentBranch, current: true });
-            }
+        if (currentBranch && currentBranch !== "HEAD" && !seen.has(currentBranch)) {
+            branches.unshift({ name: currentBranch, current: true });
         }
         return branches.sort((a, b) => a.name.localeCompare(b.name));
     } catch {
-        return currentBranch && currentBranch !== "(detached)"
-            ? [{ name: currentBranch, current: true }]
-            : [{ name: "HEAD", current: true }];
+        return [{ name: currentBranch || "HEAD", current: true }];
     }
 }
 
@@ -444,7 +441,7 @@ async function resolveTargetRef(
     requestedTargetRef: string | undefined,
     currentBranch: string,
 ): Promise<string> {
-    const fallback = currentBranch && currentBranch !== "(detached)" ? currentBranch : "HEAD";
+    const fallback = currentBranch || "HEAD";
     const targetRef = requestedTargetRef?.trim() || fallback;
     return (await isCommit(cwd, targetRef)) ? targetRef : fallback;
 }

@@ -609,6 +609,15 @@ describe("getDiffPayload — branch mode", () => {
         expect(payload!.branches.every((b) => !b.current)).toBe(true);
     });
 
+    test("a branch called HEAD leaves the current branch unnamed and falls back to HEAD", async () => {
+        const repo = await trackedRepo();
+        await commitFile(repo, "a.txt", "hello\n");
+        await runGit(repo, "update-ref", "refs/heads/HEAD", "HEAD");
+        const payload = await getDiffPayload(repo, { target: "branch", targetRef: "typo" });
+        expect(payload!.targetRef).toBe("HEAD");
+        expect(payload!.branches.map((b) => b.name)).not.toContain("");
+    });
+
     test("unrelated histories produce a payload without a merge base", async () => {
         const orphaned = await trackedRepo();
         await commitFile(orphaned, "a.txt", "a\n");
