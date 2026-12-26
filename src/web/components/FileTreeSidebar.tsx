@@ -10,7 +10,28 @@ interface Props {
     onScrollTo: (path: string) => void;
 }
 
+// A diff can delete `link` and add `link/a.ts`. The tree rejects a file and a
+// folder that share a path, so the file's row gets a label of its own.
+function buildTreePaths(files: ParsedFile[]): { treePaths: Map<string, string>; dirs: string[] } {
+    const dirs = new Set<string>();
+    for (const { path } of files) {
+        for (let idx = path.indexOf("/"); idx !== -1; idx = path.indexOf("/", idx + 1)) {
+            dirs.add(path.slice(0, idx));
+        }
+    }
+    const taken = new Set([...dirs, ...files.map((f) => f.path)]);
+    const treePaths = new Map<string, string>();
+    for (const { path } of files) {
+        let treePath = path;
+        if (dirs.has(path)) while (taken.has(treePath)) treePath += " (file)";
+        taken.add(treePath);
+        treePaths.set(path, treePath);
+    }
+    return { treePaths, dirs: [...dirs] };
+}
+
 export function FileTreePanelContent({ files, activePath, onScrollTo }: Props) {
+    const { treePaths, dirs: dirPaths } = useMemo(() => buildTreePaths(files), [files]);
     const { paths, gitStatus, counts, totalAdd, totalDel } = useMemo(() => {
         const paths: string[] = [];
         const gitStatus: { path: string; status: ParsedFile["status"] }[] = [];
@@ -18,14 +39,15 @@ export function FileTreePanelContent({ files, activePath, onScrollTo }: Props) {
         let totalAdd = 0;
         let totalDel = 0;
         for (const f of files) {
-            paths.push(f.path);
-            gitStatus.push({ path: f.path, status: f.status });
+            const treePath = treePaths.get(f.path) ?? f.path;
+            paths.push(treePath);
+            gitStatus.push({ path: treePath, status: f.status });
             counts[f.status] = (counts[f.status] ?? 0) + 1;
             totalAdd += f.additions;
             totalDel += f.deletions;
         }
         return { paths, gitStatus, counts, totalAdd, totalDel };
-    }, [files]);
+    }, [files, treePaths]);
 
     const totalChanged = totalAdd + totalDel;
     const addPct = totalChanged === 0 ? 0 : (totalAdd / totalChanged) * 100;
@@ -36,27 +58,16 @@ export function FileTreePanelContent({ files, activePath, onScrollTo }: Props) {
         () => gitStatus.map((g) => `${g.path}:${g.status}`).join("\n"),
         [gitStatus],
     );
-    const dirPaths = useMemo(() => {
-        const dirs = new Set<string>();
-        for (const p of paths) {
-            let idx = p.indexOf("/");
-            while (idx !== -1) {
-                dirs.add(p.slice(0, idx));
-                idx = p.indexOf("/", idx + 1);
-            }
-        }
-        return [...dirs];
-    }, [paths]);
 
     const onScrollToRef = useRef(onScrollTo);
     useEffect(() => {
         onScrollToRef.current = onScrollTo;
     }, [onScrollTo]);
 
-    const pathsRef = useRef(paths);
+    const treePathsRef = useRef(treePaths);
     useEffect(() => {
-        pathsRef.current = paths;
-    }, [paths]);
+        treePathsRef.current = treePaths;
+    }, [treePaths]);
 
     const { model } = useFileTree({
         paths,
@@ -68,8 +79,8 @@ export function FileTreePanelContent({ files, activePath, onScrollTo }: Props) {
         onSelectionChange: (selected) => {
             const last = selected[selected.length - 1];
             if (!last) return;
-            if (pathsRef.current.includes(last)) {
-                onScrollToRef.current(last);
+            for (const [path, treePath] of treePathsRef.current) {
+                if (treePath === last) onScrollToRef.current(path);
             }
         },
     });
@@ -92,6 +103,7 @@ export function FileTreePanelContent({ files, activePath, onScrollTo }: Props) {
         }
     }, [model, pathsKey, gitKey, paths, gitStatus, dirPaths]);
 
+    const activeTreePath = activePath && treePaths.get(activePath);
     const activeStyleRef = useRef<HTMLStyleElement | null>(null);
     useEffect(() => {
         let cancelled = false;
@@ -111,7 +123,7 @@ export function FileTreePanelContent({ files, activePath, onScrollTo }: Props) {
                 shadow.appendChild(style);
                 activeStyleRef.current = style;
             }
-            const escaped = activePath ? CSS.escape(activePath) : "";
+            const escaped = activeTreePath ? CSS.escape(activeTreePath) : "";
             style.textContent = `
                 :host {
                     --trees-selected-bg: color-mix(in oklab, var(--color-primary) 17%, transparent);
@@ -130,7 +142,7 @@ export function FileTreePanelContent({ files, activePath, onScrollTo }: Props) {
                     color: var(--color-muted-foreground);
                 }
                 ${
-                    activePath
+                    activeTreePath
                         ? `[data-item-path="${escaped}"] {
                               color: var(--trees-selected-fg);
                               background-color: var(--trees-selected-bg);
@@ -148,7 +160,7 @@ export function FileTreePanelContent({ files, activePath, onScrollTo }: Props) {
             cancelled = true;
             if (raf) window.cancelAnimationFrame(raf);
         };
-    }, [model, activePath]);
+    }, [model, activeTreePath]);
     useEffect(
         () => () => {
             activeStyleRef.current?.remove();
