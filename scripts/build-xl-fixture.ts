@@ -8,12 +8,10 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { DiffPayload, FileStatus, ParsedFile } from "../src/cli/types";
+import type { DiffPayload, ParsedFile } from "../src/cli/types";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
-
-// Deterministic random helpers
 
 // Tiny deterministic PRNG (mulberry32) — stable output across runs.
 function rng(seed: number): () => number {
@@ -30,8 +28,6 @@ function rng(seed: number): () => number {
 const rand = rng(0xc0ffee);
 const pick = <T>(arr: readonly T[]): T => arr[Math.floor(rand() * arr.length)]!;
 const randInt = (min: number, max: number) => min + Math.floor(rand() * (max - min + 1));
-
-// Synthetic file paths and source lines
 
 const EXTS = [
     "ts",
@@ -104,7 +100,7 @@ const NOUNS = [
 
 const usedPaths = new Set<string>();
 function uniquePath(): { path: string; ext: Ext } {
-    for (let i = 0; i < 50; i++) {
+    while (true) {
         const dir = pick(DIRS);
         const ext = pick(EXTS);
         const noun1 = pick(NOUNS);
@@ -117,9 +113,6 @@ function uniquePath(): { path: string; ext: Ext } {
             return { path: p, ext };
         }
     }
-    const fallback = `src/generated/file-${usedPaths.size}.ts`;
-    usedPaths.add(fallback);
-    return { path: fallback, ext: "ts" };
 }
 
 const COMMENT_PREFIX: Record<Ext, string> = {
@@ -206,10 +199,10 @@ interface HunkSpec {
 
 function buildHunk(ext: Ext, oldStart: number, newStart: number): HunkSpec {
     const contextBefore = randInt(1, 3);
-    const contextAfter = randInt(1, 3);
+    const minContextAfter = randInt(1, 3);
     const deletes = randInt(5, 38);
     const adds = randInt(5, 38);
-    const interiorContext = randInt(0, 4);
+    const contextAfter = minContextAfter + randInt(0, 4);
 
     const rows: HunkSpec["rows"] = [];
     let oldLines = 0;
@@ -227,11 +220,6 @@ function buildHunk(ext: Ext, oldStart: number, newStart: number): HunkSpec {
     }
     for (let i = 0; i < adds; i++) {
         rows.push({ kind: "+", text: randomLine(ext, lineN++) });
-        newLines++;
-    }
-    for (let i = 0; i < interiorContext; i++) {
-        rows.push({ kind: " ", text: randomLine(ext, lineN++) });
-        oldLines++;
         newLines++;
     }
     for (let i = 0; i < contextAfter; i++) {
@@ -253,13 +241,10 @@ function linesFromPrefixedRows(rows: string[]): string {
     return rows.map((row) => row.slice(1)).join("\n") + "\n";
 }
 
-function fillerLine(ext: Ext, lineNumber: number): string {
-    if (ext === "md") return `- unchanged context ${lineNumber}`;
-    return `${COMMENT_PREFIX[ext]} unchanged context ${lineNumber}`;
-}
+// Unnumbered, because hunks shift line numbers and a numbered line would then read as a change.
+const FILLER_LINE = "// …";
 
 function buildContentsFromHunks(
-    ext: Ext,
     hunks: HunkSpec[],
 ): Pick<ParsedFile, "oldContents" | "newContents"> {
     const oldLines = new Map<number, string>();
@@ -286,14 +271,14 @@ function buildContentsFromHunks(
 
     const maxOld = Math.max(0, ...oldLines.keys());
     const maxNew = Math.max(0, ...newLines.keys());
-    const oldContents = Array.from({ length: maxOld }, (_, i) => {
-        const lineNumber = i + 1;
-        return oldLines.get(lineNumber) ?? fillerLine(ext, lineNumber);
-    }).join("\n");
-    const newContents = Array.from({ length: maxNew }, (_, i) => {
-        const lineNumber = i + 1;
-        return newLines.get(lineNumber) ?? fillerLine(ext, lineNumber);
-    }).join("\n");
+    const oldContents = Array.from(
+        { length: maxOld },
+        (_, i) => oldLines.get(i + 1) ?? FILLER_LINE,
+    ).join("\n");
+    const newContents = Array.from(
+        { length: maxNew },
+        (_, i) => newLines.get(i + 1) ?? FILLER_LINE,
+    ).join("\n");
 
     return {
         oldContents: oldContents ? `${oldContents}\n` : "",
@@ -301,17 +286,11 @@ function buildContentsFromHunks(
     };
 }
 
-function shortSha(n: number): string {
-    return n.toString(16).padStart(7, "0").slice(0, 7);
-}
-
 let shaCounter = 0x1000000;
 function nextSha(): string {
     shaCounter += 0x12345;
-    return shortSha(shaCounter);
+    return shaCounter.toString(16);
 }
-
-// File-status builders
 
 function buildModified(path: string, ext: Ext, hunkCount: number): ParsedFile {
     const hunks: HunkSpec[] = [];
@@ -341,7 +320,7 @@ function buildModified(path: string, ext: Ext, hunkCount: number): ParsedFile {
         additions,
         deletions,
         rawPatch: `${head}\n${body}\n`,
-        ...buildContentsFromHunks(ext, hunks),
+        ...buildContentsFromHunks(hunks),
     };
 }
 
@@ -433,7 +412,7 @@ function buildRenamedNoEdits(newPath: string, oldPath: string): ParsedFile {
 function buildSkipped(path: string, reason: "binary" | "too-large" | "no-hunks"): ParsedFile {
     return {
         path,
-        status: "modified" as FileStatus,
+        status: "modified",
         additions: 0,
         deletions: 0,
         rawPatch: "",
@@ -441,29 +420,23 @@ function buildSkipped(path: string, reason: "binary" | "too-large" | "no-hunks")
     };
 }
 
-// Payload assembly
-
 const files: ParsedFile[] = [];
 
-// 5 added files, larger
 for (let i = 0; i < 5; i++) {
     const { path, ext } = uniquePath();
     files.push(buildAdded(path, ext, randInt(80, 600)));
 }
 
-// 25 modified files
 for (let i = 0; i < 25; i++) {
     const { path, ext } = uniquePath();
     files.push(buildModified(path, ext, randInt(3, 12)));
 }
 
-// 5 deleted files
 for (let i = 0; i < 5; i++) {
     const { path, ext } = uniquePath();
     files.push(buildDeleted(path, ext, randInt(10, 80)));
 }
 
-// 3 renamed files
 for (let i = 0; i < 3; i++) {
     const { path: newPath, ext } = uniquePath();
     const { path: oldPath } = uniquePath();
@@ -474,13 +447,11 @@ for (let i = 0; i < 3; i++) {
     }
 }
 
-// 12 untracked files
 for (let i = 0; i < 12; i++) {
     const { path, ext } = uniquePath();
     files.push(buildUntracked(path, ext, randInt(40, 200)));
 }
 
-// skipped entries
 files.push(buildSkipped("assets/logo-v2.png", "binary"));
 files.push(buildSkipped("infra/terraform/state.tfvars", "too-large"));
 files.push(buildSkipped("scripts/mode-only-change.sh", "no-hunks"));
@@ -493,7 +464,9 @@ if (totalChanged < 10000) throw new Error(`fixture too small: ${totalChanged} ch
 const payload: DiffPayload = {
     repoRoot: "/example/xl-repo",
     branch: "perf-test",
+    branches: [{ name: "main" }, { name: "origin/main" }, { name: "perf-test", current: true }],
     head: "deadbeef0123456789abcdef0123456789abcdef",
+    target: "working-tree",
     files,
 };
 
