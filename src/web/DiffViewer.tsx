@@ -347,8 +347,9 @@ export function DiffViewer({
         (mode: "initial" | "reload") => {
             const loadId = ++loadIdRef.current;
             const requestTarget = target === "branch" && !targetRef ? "working-tree" : target;
-            if (mode === "reload") setIsReloading(true);
-            if (mode === "initial") {
+            if (mode === "reload") {
+                setIsReloading(true);
+            } else {
                 setError(null);
                 setIsReloading(false);
                 setInitialLoadPending(true);
@@ -360,23 +361,20 @@ export function DiffViewer({
                 .then(async (p) => {
                     if (loadId !== loadIdRef.current) return;
                     const renderMeta = buildRenderMeta(p.files);
-                    if (mode === "initial") {
-                        if (shouldShowLargeDiffHint(renderMeta.totalLines)) {
-                            // flushSync commits the hint immediately; double
-                            // rAF guarantees a paint cycle happens before the
-                            // mount blocks the main thread, so the user sees
-                            // the message rather than just the generic spinner.
-                            flushSync(() => {
-                                setLargeDiffHint({
-                                    files: p.files.length,
-                                    lines: renderMeta.totalLines,
-                                });
+                    if (mode === "initial" && shouldShowLargeDiffHint(renderMeta.totalLines)) {
+                        // flushSync commits the hint immediately; double
+                        // rAF guarantees a paint cycle happens before the
+                        // mount blocks the main thread, so the user sees
+                        // the message rather than just the generic spinner.
+                        flushSync(() => {
+                            setLargeDiffHint({
+                                files: p.files.length,
+                                lines: renderMeta.totalLines,
                             });
-                            await yieldForPaint();
-                            if (loadId !== loadIdRef.current) return;
-                        }
+                        });
+                        await yieldForPaint();
+                        if (loadId !== loadIdRef.current) return;
                     }
-                    if (loadId !== loadIdRef.current) return;
                     setError(null);
                     setPayload(p);
                     refreshComments().catch(() => {});
