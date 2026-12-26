@@ -96,12 +96,7 @@ export interface RegisterResponse {
     repo: RepoInfo;
 }
 
-export interface HeartbeatRequest {
-    repoId: string;
-    clientId: string;
-}
-
-export interface UnregisterRequest {
+export interface ClientRequest {
     repoId: string;
     clientId: string;
 }

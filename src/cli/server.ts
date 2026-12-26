@@ -19,15 +19,14 @@ import { createValidatedComment, stampStale } from "./review.js";
 
 import type { HubRegistry } from "./registry.js";
 import type {
+    ClientRequest,
     CommentSnapshot,
     DiffPayload,
-    HeartbeatRequest,
     HubIdentity,
     HubReposResponse,
     RegisterRequest,
     RegisterResponse,
     RepoInfo,
-    UnregisterRequest,
 } from "./types.js";
 import type { Socket } from "node:net";
 
@@ -147,7 +146,7 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     });
 
     app.post("/api/hub/heartbeat", async (c) => {
-        const body = await readJson<HeartbeatRequest>(c);
+        const body = await readJson<ClientRequest>(c);
         if (typeof body?.repoId !== "string" || typeof body.clientId !== "string") {
             return c.json({ error: "invalid request" }, 400);
         }
@@ -158,7 +157,7 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     });
 
     app.post("/api/hub/unregister", async (c) => {
-        const body = await readJson<UnregisterRequest>(c);
+        const body = await readJson<ClientRequest>(c);
         if (typeof body?.repoId !== "string" || typeof body.clientId !== "string") {
             return c.json({ error: "invalid request" }, 400);
         }
