@@ -47,6 +47,30 @@ describe("lineInfo", () => {
             lineType: "context-expanded",
         });
     });
+
+    test("no-newline markers don't shift line numbers", () => {
+        const noNewline = {
+            ...file,
+            rawPatch:
+                "@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+B\n\\ No newline at end of file\n",
+            oldContents: "a\nb",
+            newContents: "a\nB",
+        };
+        expect(lineInfo(noNewline, "deletions", 2)).toEqual({
+            text: "b",
+            lineType: "change-deletion",
+        });
+        expect(lineInfo(noNewline, "additions", 2)).toEqual({
+            text: "B",
+            lineType: "change-addition",
+        });
+        expect(lineInfo(noNewline, "additions", 3)).toBeNull();
+    });
+
+    test("an empty side has no lines", () => {
+        expect(lineInfo({ ...file, oldContents: "" }, "deletions", 1)).toBeNull();
+        expect(lineInfo({ ...file, oldContents: undefined }, "deletions", 1)).toBeNull();
+    });
 });
 
 describe("stampStale", () => {

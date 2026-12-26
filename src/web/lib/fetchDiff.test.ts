@@ -43,7 +43,7 @@ afterEach(() => {
 });
 
 describe("fetchDiff", () => {
-    test("preserves existing query params like fixture", async () => {
+    test("passes the page's fixture param through", async () => {
         setPageUrl("http://localhost/?fixture=empty");
         stubFetch();
         await fetchDiff({ target: "working-tree" });
@@ -67,15 +67,6 @@ describe("fetchDiff", () => {
         stubFetch();
         await fetchDiff({ target: "branch", targetRef: "main", includeWorkingTree: false });
         expect(lastQuery().get("includeWorkingTree")).toBe("0");
-    });
-
-    test("drops stale branch params when switching back to working tree", async () => {
-        setPageUrl("http://localhost/?targetRef=old&includeWorkingTree=0");
-        stubFetch();
-        await fetchDiff({ target: "working-tree" });
-        const query = lastQuery();
-        expect(query.has("targetRef")).toBe(false);
-        expect(query.has("includeWorkingTree")).toBe(false);
     });
 
     test("resolves with the parsed payload", async () => {

@@ -1,3 +1,4 @@
+import { buildTreePaths } from "@/lib/treeSort";
 import { FileTree, useFileTree } from "@pierre/trees/react";
 import { ArrowUpToLine } from "lucide-react";
 import { useEffect, useMemo, useRef } from "react";
@@ -8,26 +9,6 @@ interface Props {
     files: ParsedFile[];
     activePath: string | null;
     onScrollTo: (path: string) => void;
-}
-
-// A diff can delete `link` and add `link/a.ts`. The tree rejects a file and a
-// folder that share a path, so the file's row gets a label of its own.
-function buildTreePaths(files: ParsedFile[]): Map<string, string> {
-    const dirs = new Set<string>();
-    for (const { path } of files) {
-        for (let idx = path.indexOf("/"); idx !== -1; idx = path.indexOf("/", idx + 1)) {
-            dirs.add(path.slice(0, idx));
-        }
-    }
-    const taken = new Set([...dirs, ...files.map((f) => f.path)]);
-    const treePaths = new Map<string, string>();
-    for (const { path } of files) {
-        let treePath = path;
-        if (dirs.has(path)) while (taken.has(treePath)) treePath += " (file)";
-        taken.add(treePath);
-        treePaths.set(path, treePath);
-    }
-    return treePaths;
 }
 
 export function FileTreePanelContent({ files, activePath, onScrollTo }: Props) {

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "bun:test";
 
-import { compareTreePath, sortFilesForTree } from "@/lib/treeSort";
+import { FileTreePanelContent } from "@/components/FileTreeSidebar";
+import { sortFilesForTree } from "@/lib/treeSort";
+import { render, waitFor } from "@testing-library/react";
+import { createElement } from "react";
 
 import type { ParsedFile } from "@/lib/types";
 
@@ -8,29 +11,17 @@ function file(path: string): ParsedFile {
     return { path, status: "modified", additions: 0, deletions: 0, rawPatch: "" };
 }
 
-describe("compareTreePath", () => {
-    it("sorts folders before files at the same level", () => {
-        expect(compareTreePath("src/x.ts", "top.ts")).toBeLessThan(0);
-        expect(compareTreePath("top.ts", "src/x.ts")).toBeGreaterThan(0);
+async function sidebarOrder(files: ParsedFile[]): Promise<string[]> {
+    const { container } = render(
+        createElement(FileTreePanelContent, { files, activePath: null, onScrollTo: () => {} }),
+    );
+    return waitFor(() => {
+        const tree = container.querySelector("file-tree-container")!.shadowRoot!;
+        const rows = [...tree.querySelectorAll<HTMLElement>('[data-item-type="file"]')];
+        expect(rows).toHaveLength(files.length);
+        return rows.map((row) => row.dataset.itemPath!.replace(" (file)", ""));
     });
-
-    it("compares case-insensitively", () => {
-        expect(compareTreePath("a.ts", "B.ts")).toBeLessThan(0);
-        expect(compareTreePath("B.ts", "a.ts")).toBeGreaterThan(0);
-    });
-
-    it("compares numerically", () => {
-        expect(compareTreePath("file2.ts", "file10.ts")).toBeLessThan(0);
-    });
-
-    it("puts shorter paths first when one is a prefix of the other", () => {
-        expect(compareTreePath("a/b", "a/b/c")).toBeLessThan(0);
-    });
-
-    it("treats equal paths as equal", () => {
-        expect(compareTreePath("a/b.ts", "a/b.ts")).toBe(0);
-    });
-});
+}
 
 describe("sortFilesForTree", () => {
     it("returns a new sorted array without mutating the input", () => {
@@ -39,5 +30,18 @@ describe("sortFilesForTree", () => {
         expect(sorted).not.toBe(files);
         expect(sorted.map((f) => f.path)).toEqual(["src/a.ts", "src/z.ts", "a.ts"]);
         expect(files.map((f) => f.path)).toEqual(["src/z.ts", "a.ts", "src/a.ts"]);
+    });
+
+    it.each([
+        ["names", [".env", "1.ts", "A.ts", "_z.ts", "a10.ts", "a2.ts", "src/a-b.ts", "src/a_b.ts"]],
+        ["a folder that replaced a file", ["alpha.ts", "link", "m/x.ts", "zed.ts", "link/a.ts"]],
+    ])("matches the sidebar for %s", async (_, paths) => {
+        const files = paths.map(file);
+        expect(sortFilesForTree(files).map((f) => f.path)).toEqual(await sidebarOrder(files));
+    });
+
+    it("keeps both entries when a file changes type", () => {
+        const files = ["b", "a", "a"].map(file);
+        expect(sortFilesForTree(files).map((f) => f.path)).toEqual(["a", "a", "b"]);
     });
 });

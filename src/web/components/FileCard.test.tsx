@@ -1,6 +1,5 @@
 import { describe, expect, mock, test } from "bun:test";
 
-import { buildFileIndex } from "@/lib/comments";
 import { fireEvent, render, waitFor, within } from "@testing-library/react";
 
 import type { DiffComment, ParsedFile } from "@/lib/types";
@@ -11,11 +10,14 @@ mock.module("@pierre/diffs/react", () => ({
     MultiFileDiff: ({
         lineAnnotations,
         renderAnnotation,
+        renderGutterUtility,
     }: {
         lineAnnotations: DiffLineAnnotation<unknown>[];
         renderAnnotation: (annotation: DiffLineAnnotation<unknown>) => ReactNode;
+        renderGutterUtility: (getHover: () => unknown) => ReactNode;
     }) => (
         <>
+            {renderGutterUtility(() => ({ side: "deletions", lineNumber: 1 }))}
             {lineAnnotations.map((annotation) => (
                 <div key={`${annotation.side}-${annotation.lineNumber}`} data-testid="annotation">
                     {renderAnnotation(annotation)}
@@ -57,7 +59,6 @@ function setup(items = comments) {
         viewMode: "split" as const,
         wrap: false,
         comments: items,
-        patchIndex: buildFileIndex(file),
         estimatedHeight: 100,
         eager: true,
         activeDraft: null,
@@ -78,6 +79,18 @@ function setup(items = comments) {
         onFocusComment,
     };
 }
+
+test("the gutter button drafts a comment on the hovered line", () => {
+    const { getByTitle, props } = setup([]);
+    fireEvent.click(getByTitle("Add comment to this line"));
+    expect(props.onRequestDraft).toHaveBeenCalledWith({
+        filePath: "a.txt",
+        side: "deletions",
+        lineNumber: 1,
+        lineType: "change-deletion",
+        lineText: "old",
+    });
+});
 
 describe("FileCard grouped comments", () => {
     test("renders every comment with an individual navigation target and flash state", () => {

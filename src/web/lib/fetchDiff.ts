@@ -16,23 +16,21 @@ export class FetchDiffError extends Error {
     }
 }
 
-export async function fetchDiff(options: FetchDiffOptions): Promise<DiffPayload> {
-    const params = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
-    params.set("target", options.target);
-    if (options.repoId) {
-        params.set("repo", options.repoId);
-    } else {
-        params.delete("repo");
-    }
+/** Names a diff. /api/diff and /api/comments must get the same one, or comments show as stale. */
+export function diffQuery(options: FetchDiffOptions): string {
+    const params = new URLSearchParams({ target: options.target });
+    if (options.repoId) params.set("repo", options.repoId);
     if (options.target === "branch" && options.targetRef) {
         params.set("targetRef", options.targetRef);
         params.set("includeWorkingTree", options.includeWorkingTree === false ? "0" : "1");
-    } else {
-        params.delete("targetRef");
-        params.delete("includeWorkingTree");
     }
-    const query = params.toString();
-    const r = await fetch(`/api/diff${query ? `?${query}` : ""}`);
+    return params.toString();
+}
+
+export async function fetchDiff(options: FetchDiffOptions): Promise<DiffPayload> {
+    const fixture = new URLSearchParams(window.location.search).get("fixture");
+    const fixtureParam = fixture ? `&fixture=${encodeURIComponent(fixture)}` : "";
+    const r = await fetch(`/api/diff?${diffQuery(options)}${fixtureParam}`);
     if (!r.ok) {
         throw new FetchDiffError(r.status);
     }

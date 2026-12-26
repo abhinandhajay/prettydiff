@@ -11,13 +11,12 @@ import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import {
     allCommentIds,
-    buildFileIndex,
     commentKey,
     commentsForPath,
     formatCommentsForCopy,
     reconcileCommentSelection,
 } from "@/lib/comments";
-import { fetchDiff, FetchDiffError } from "@/lib/fetchDiff";
+import { diffQuery, fetchDiff, FetchDiffError } from "@/lib/fetchDiff";
 import { fileCardId } from "@/lib/slug";
 import { sortFilesForTree } from "@/lib/treeSort";
 import { useComments } from "@/lib/useComments";
@@ -27,19 +26,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import type { ViewMode } from "@/components/ViewToggle";
-import type { PatchLineIndex } from "@/lib/comments";
 import type { DiffPayload, DraftLine, ParsedFile, RepoInfo } from "@/lib/types";
 import type * as React from "react";
 import type { PanelImperativeHandle } from "react-resizable-panels";
 
-const EMPTY_PATCH_INDEX: PatchLineIndex = {
-    additions: new Map(),
-    deletions: new Map(),
-    changedAdditions: new Set(),
-    changedDeletions: new Set(),
-    patchAdditions: new Set(),
-    patchDeletions: new Set(),
-};
 const HUGE_DIFF_LINE_THRESHOLD = 5000;
 const EAGER_DIFF_CARD_COUNT = 8;
 const BACKGROUND_PRELOAD_CARD_BATCH = 2;
@@ -52,17 +42,12 @@ const DEFAULT_LEFT_PANEL_WIDTH = 340;
 const MIN_LEFT_PANEL_WIDTH = 260;
 const MAX_LEFT_PANEL_WIDTH = 480;
 
-interface DiffFileRenderMeta {
-    estimatedHeight: number;
-    patchIndex: PatchLineIndex;
-}
-
 interface DiffRenderMeta {
-    byPath: Map<string, DiffFileRenderMeta>;
+    estimatedHeights: Map<string, number>;
     totalLines: number;
 }
 
-const EMPTY_RENDER_META: DiffRenderMeta = { byPath: new Map(), totalLines: 0 };
+const EMPTY_RENDER_META: DiffRenderMeta = { estimatedHeights: new Map(), totalLines: 0 };
 
 function shouldShowLargeDiffHint(lineCount: number): boolean {
     return lineCount > HUGE_DIFF_LINE_THRESHOLD;
@@ -83,17 +68,17 @@ function ownValue<T>(record: Record<string, T>, key: string): T | undefined {
 }
 
 function buildRenderMeta(files: ParsedFile[]): DiffRenderMeta {
-    const byPath = new Map<string, DiffFileRenderMeta>();
+    const estimatedHeights = new Map<string, number>();
     let totalLines = 0;
     for (const file of files) {
         const lineCount = file.rawPatch.split("\n").length;
         totalLines += lineCount;
-        byPath.set(file.path, {
-            estimatedHeight: ESTIMATED_DIFF_HEADER_HEIGHT + lineCount * ESTIMATED_DIFF_LINE_HEIGHT,
-            patchIndex: buildFileIndex(file),
-        });
+        estimatedHeights.set(
+            file.path,
+            ESTIMATED_DIFF_HEADER_HEIGHT + lineCount * ESTIMATED_DIFF_LINE_HEIGHT,
+        );
     }
-    return { byPath, totalLines };
+    return { estimatedHeights, totalLines };
 }
 
 // Smoothly scrolls `scroller` until `getOffset` (remaining distance to the
@@ -244,7 +229,7 @@ export function DiffViewer({
         leftPanelOpen ? `${leftPanelSize}px` : `${COLLAPSED_LEFT_PANEL_WIDTH}px`,
     );
 
-    const commentSelectionScope = `${repoId ?? ""}\0${target}\0${targetRef ?? ""}\0${includeWorkingTree}`;
+    const commentSelectionScope = diffQuery({ repoId, target, targetRef, includeWorkingTree });
     useEffect(() => {
         if (!commentsLoaded) return;
         const activeIds = allCommentIds(comments);
@@ -653,32 +638,28 @@ export function DiffViewer({
     const diffContent = (
         <main ref={mainRef} className="bg-card h-full min-w-0 flex-1 overflow-y-auto">
             <div>
-                {sortedFiles.map((f, index) => {
-                    const meta = fileRenderMeta.byPath.get(f.path);
-                    return (
-                        <FileCard
-                            key={f.path}
-                            file={f}
-                            open={ownValue(openMap, f.path) ?? true}
-                            onOpenChange={setOpen}
-                            viewMode={viewMode}
-                            wrap={wrap}
-                            comments={commentsForPath(comments, f.path)}
-                            patchIndex={meta?.patchIndex ?? EMPTY_PATCH_INDEX}
-                            estimatedHeight={meta?.estimatedHeight ?? ESTIMATED_DIFF_HEADER_HEIGHT}
-                            eager={index < eagerDiffCardCount}
-                            activeDraft={activeDraft?.filePath === f.path ? activeDraft : null}
-                            onRequestDraft={setActiveDraft}
-                            onCancelDraft={cancelDraft}
-                            onSaveDraft={saveDraft}
-                            onFocusComment={focusComment}
-                            onEditComment={editComment}
-                            onDeleteComment={deleteComment}
-                            flashCommentId={diffFlashCommentId}
-                            onRenderComplete={markFileRenderComplete}
-                        />
-                    );
-                })}
+                {sortedFiles.map((f, index) => (
+                    <FileCard
+                        key={f.path}
+                        file={f}
+                        open={ownValue(openMap, f.path) ?? true}
+                        onOpenChange={setOpen}
+                        viewMode={viewMode}
+                        wrap={wrap}
+                        comments={commentsForPath(comments, f.path)}
+                        estimatedHeight={fileRenderMeta.estimatedHeights.get(f.path)!}
+                        eager={index < eagerDiffCardCount}
+                        activeDraft={activeDraft?.filePath === f.path ? activeDraft : null}
+                        onRequestDraft={setActiveDraft}
+                        onCancelDraft={cancelDraft}
+                        onSaveDraft={saveDraft}
+                        onFocusComment={focusComment}
+                        onEditComment={editComment}
+                        onDeleteComment={deleteComment}
+                        flashCommentId={diffFlashCommentId}
+                        onRenderComplete={markFileRenderComplete}
+                    />
+                ))}
             </div>
         </main>
     );

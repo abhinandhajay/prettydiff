@@ -6,6 +6,7 @@ A Bun-based CLI (`prettydiff`) that detects working-tree changes in any Git repo
 
 - **Dev fixtures** — `fixtures/sample-diff.json` is the default payload served at `/api/diff`; use `?fixture=empty` for the no-changes state and `?fixture=xl` for the large-diff loading path.
 - **Running app** — for UI work, assume the Vite dev server is usually already running on `http://localhost:5173/`. Verify in the browser against that server instead of starting a new one.
+- **Shared runtime code** — the web bundle imports `src/cli/review.ts`, so keep that file free of Node imports.
 
 ## Testing / verification
 
