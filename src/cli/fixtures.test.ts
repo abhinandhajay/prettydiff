@@ -8,7 +8,7 @@ const SKIP_REASONS = ["binary", "too-large", "no-hunks"];
 const FIXTURES = ["sample-diff.json", "sample-diff-empty.json", "sample-diff-xl.json"];
 const fixturesDir = path.resolve(import.meta.dir, "..", "..", "fixtures");
 
-// The dev middleware serves these files raw, so they must stay valid DiffPayloads.
+// The dev middleware builds /api/diff from these files without validating them.
 describe("fixture payload shape", () => {
     test.each(FIXTURES.map((name) => [name]))("%s is a valid DiffPayload", async (name) => {
         const payload = (await Bun.file(path.join(fixturesDir, name)).json()) as DiffPayload;

@@ -11,15 +11,13 @@ const payload = { files: [] } as unknown as DiffPayload;
 let requestedUrls: string[] = [];
 
 function stubFetch(status = 200): void {
-    const stub = async (input: string | URL | Request) => {
+    globalThis.fetch = (async (input) => {
         requestedUrls.push(String(input));
         return new Response(JSON.stringify(payload), {
             status,
             headers: { "content-type": "application/json" },
         });
-    };
-    stub.preconnect = () => {};
-    globalThis.fetch = stub as unknown as typeof fetch;
+    }) as typeof fetch;
 }
 
 function lastQuery(): URLSearchParams {

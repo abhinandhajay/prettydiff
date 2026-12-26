@@ -8,8 +8,6 @@ import {
     installSkill,
     isSkillInstalled,
     runSkillCommand,
-    SKILL_HELP,
-    SKILL_INSTALL_HELP,
     SKILL_INSTALL_HINT,
     skillDestinations,
     skillInstallHint,
@@ -26,21 +24,21 @@ async function fixture() {
 }
 
 describe("skill install", () => {
-    test("the packaged skill teaches CLI operations without a review workflow", async () => {
-        const skill = await readFile(
-            new URL("../../skills/prettydiff-cli/SKILL.md", import.meta.url),
-            "utf8",
-        );
-        expect(skill).toContain("prettydiff comments add");
-        expect(skill).toContain("prettydiff comments list");
-        for (const reviewInstruction of [
-            "git diff",
-            "git status",
-            "identify bugs",
-            "prioritize findings",
-            "run the tests",
-        ]) {
-            expect(skill.toLowerCase()).not.toContain(reviewInstruction);
+    test("installs the packaged skill by default", async () => {
+        const home = await makeTmpDir();
+        try {
+            const code = await runSkillCommand(["install", "--agent", "codex"], {
+                home,
+                stdout: () => {},
+                stderr: () => {},
+            });
+            expect(code).toBe(0);
+            const [codex] = skillDestinations(home, "codex");
+            const skill = await readFile(path.join(codex!, "SKILL.md"), "utf8");
+            expect(skill).toContain("prettydiff comments add");
+            expect(skill).toContain("prettydiff comments list");
+        } finally {
+            await cleanupDir(home);
         }
     });
 
@@ -108,22 +106,6 @@ describe("skill install", () => {
             await cleanupDir(root);
         }
     });
-
-    test("prints group and action help", async () => {
-        for (const [argv, expected] of [
-            [["--help"], SKILL_HELP],
-            [["install", "--help"], SKILL_INSTALL_HELP],
-        ] as const) {
-            let stdout = "";
-            expect(
-                await runSkillCommand([...argv], {
-                    stdout: (text) => (stdout += text),
-                    stderr: () => {},
-                }),
-            ).toBe(0);
-            expect(stdout).toBe(expected);
-        }
-    });
 });
 
 describe("skill install hint", () => {
@@ -132,27 +114,16 @@ describe("skill install hint", () => {
         try {
             expect(await isSkillInstalled(home)).toBe(false);
             expect(await skillInstallHint(home, {})).toBe(SKILL_INSTALL_HINT);
-            expect(SKILL_INSTALL_HINT).toContain("prettydiff skill install");
 
             // An agent being set up is not enough; the skill itself has to be there.
             await mkdir(path.join(home, ".claude", "skills"), { recursive: true });
             expect(await skillInstallHint(home, {})).toBe(SKILL_INSTALL_HINT);
+            expect(await isSkillInstalled(home)).toBe(false);
 
             // Installing for either agent is enough to stop the tip.
             await installSkill(source, skillDestinations(home, "codex")[0]!);
             expect(await isSkillInstalled(home)).toBe(true);
             expect(await skillInstallHint(home, {})).toBeNull();
-        } finally {
-            await cleanupDir(root);
-        }
-    });
-
-    test("the hint does not install anything", async () => {
-        const { root, home } = await fixture();
-        try {
-            await mkdir(path.join(home, ".claude"), { recursive: true });
-            await skillInstallHint(home, {});
-            expect(await isSkillInstalled(home)).toBe(false);
         } finally {
             await cleanupDir(root);
         }

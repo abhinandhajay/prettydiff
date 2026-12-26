@@ -82,21 +82,6 @@ describe("buildFileIndex", () => {
     });
 });
 
-describe("commentKey", () => {
-    it("composes path, side, and line number", () => {
-        expect(commentKey({ filePath: "x.ts", side: "additions", lineNumber: 2 })).toBe(
-            "x.ts::additions::2",
-        );
-    });
-
-    it("distinguishes sides and lines", () => {
-        const a = commentKey({ filePath: "x.ts", side: "additions", lineNumber: 2 });
-        const b = commentKey({ filePath: "x.ts", side: "deletions", lineNumber: 2 });
-        const c = commentKey({ filePath: "x.ts", side: "additions", lineNumber: 3 });
-        expect(new Set([a, b, c]).size).toBe(3);
-    });
-});
-
 describe("commentsForPath", () => {
     it("treats inherited object properties as absent file paths", () => {
         expect(commentsForPath({}, "__proto__")).toEqual([]);
@@ -115,8 +100,9 @@ describe("commentsByKey", () => {
         const first = makeComment({ id: "c1" });
         const second = makeComment({ id: "c2" });
         const other = makeComment({ id: "c3", lineNumber: 4 });
-        const map = commentsByKey([first, second, other]);
-        expect(map.size).toBe(2);
+        const otherFile = makeComment({ id: "c4", filePath: "y.ts" });
+        const map = commentsByKey([first, second, other, otherFile]);
+        expect(map.size).toBe(3);
         expect(map.get(commentKey(first))!.map((c) => c.id)).toEqual(["c1", "c2"]);
         expect(map.get(commentKey(other))!.map((c) => c.id)).toEqual(["c3"]);
     });

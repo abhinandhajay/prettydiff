@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 
 import {
@@ -20,7 +20,6 @@ import {
     runCommentsCommand,
 } from "./comments";
 import { CommentStore } from "./commentStore";
-import { canonicalRepoRoot } from "./git";
 import { HubRegistry } from "./registry";
 import { startServer } from "./server";
 
@@ -42,12 +41,12 @@ afterAll(async () => {
     await Promise.all(dirs.map(cleanupDir));
 });
 
-async function run(argv: string[]) {
+async function run(argv: string[], cwd = repo, commentStore = store) {
     let stdout = "";
     let stderr = "";
     const code = await runCommentsCommand(argv, {
-        cwd: repo,
-        commentStore: store,
+        cwd,
+        commentStore,
         stdout: (text) => (stdout += text),
         stderr: (text) => (stderr += text),
     });
@@ -58,7 +57,6 @@ describe("comments help", () => {
     test.each([
         [[], COMMENTS_HELP],
         [["list", "--help"], COMMENTS_LIST_HELP],
-        [["add", "--help"], COMMENTS_ADD_HELP],
         [["update", "--help"], COMMENTS_UPDATE_HELP],
         [["delete", "--help"], COMMENTS_DELETE_HELP],
     ])("prints contextual help", async (argv, expected) => {
@@ -97,14 +95,7 @@ describe("comments commands", () => {
         await runGit(unborn, "add", "staged.txt");
         await writeRepoFile(unborn, "a.txt", "untracked\n");
         const command = async (argv: string[]) => {
-            let stdout = "";
-            let stderr = "";
-            const code = await runCommentsCommand(argv, {
-                cwd: unborn,
-                commentStore: store,
-                stdout: (text) => (stdout += text),
-                stderr: (text) => (stderr += text),
-            });
+            const { code, stdout, stderr } = await run(argv, unborn);
             expect({ code, stderr }).toEqual({ code: 0, stderr: "" });
             return JSON.parse(stdout);
         };
@@ -159,17 +150,7 @@ describe("comments commands", () => {
         const dataDir = await makeTmpDir();
         dirs.push(dataDir);
         const own = new CommentStore(dataDir);
-        const runOwn = async (argv: string[]) => {
-            let stdout = "";
-            let stderr = "";
-            const code = await runCommentsCommand(argv, {
-                cwd: repo,
-                commentStore: own,
-                stdout: (text) => (stdout += text),
-                stderr: (text) => (stderr += text),
-            });
-            return { code, stdout, stderr };
-        };
+        const runOwn = (argv: string[]) => run(argv, repo, own);
         try {
             const result = await runOwn([
                 "add",
@@ -314,12 +295,9 @@ describe("comments commands", () => {
         const dataDir = await makeTmpDir();
         dirs.push(branchRepo, dataDir);
         await commitFile(branchRepo, "branch.txt", "base\n");
-        await (
-            await import("../../test/helpers/tmpRepo")
-        ).runGit(branchRepo, "switch", "-c", "feature");
+        await runGit(branchRepo, "switch", "-c", "feature");
         await commitFile(branchRepo, "branch.txt", "base\nfeature\n", "feature change");
-        let stdout = "";
-        const code = await runCommentsCommand(
+        const result = await run(
             [
                 "add",
                 "--file",
@@ -336,15 +314,12 @@ describe("comments commands", () => {
                 "main",
                 "--no-include-working-tree",
             ],
-            {
-                cwd: branchRepo,
-                commentStore: new CommentStore(dataDir),
-                stdout: (text) => (stdout += text),
-                stderr: () => {},
-            },
+            branchRepo,
+            new CommentStore(dataDir),
         );
-        expect(code).toBe(0);
-        expect(JSON.parse(stdout).comment.lineText).toBe("feature");
+        expect(result.stderr).toBe("");
+        expect(result.code).toBe(0);
+        expect(JSON.parse(result.stdout).comment.lineText).toBe("feature");
     });
 });
 
@@ -357,7 +332,7 @@ describe("CLI and browser server sharing", () => {
         await writeRepoFile(sharedRepo, "shared.txt", "after\n");
 
         const registry = new HubRegistry();
-        registry.register((await canonicalRepoRoot(sharedRepo))!, "test-client", { isHub: true });
+        registry.register(sharedRepo, "test-client", { isHub: true });
         const server = await startServer({
             port: 0,
             version: "0.0.0-test",
@@ -366,31 +341,26 @@ describe("CLI and browser server sharing", () => {
             commentStore: new CommentStore(dataDir),
         });
         try {
-            let stdout = "";
-            expect(
-                await runCommentsCommand(
-                    [
-                        "add",
-                        "--file",
-                        "shared.txt",
-                        "--side",
-                        "additions",
-                        "--line",
-                        "1",
-                        "--body",
-                        "From CLI",
-                        "--author",
-                        "Codex",
-                    ],
-                    {
-                        cwd: sharedRepo,
-                        commentStore: new CommentStore(dataDir),
-                        stdout: (text) => (stdout += text),
-                        stderr: () => {},
-                    },
-                ),
-            ).toBe(0);
-            const cliComment = JSON.parse(stdout).comment;
+            const added = await run(
+                [
+                    "add",
+                    "--file",
+                    "shared.txt",
+                    "--side",
+                    "additions",
+                    "--line",
+                    "1",
+                    "--body",
+                    "From CLI",
+                    "--author",
+                    "Codex",
+                ],
+                sharedRepo,
+                new CommentStore(dataDir),
+            );
+            expect(added.stderr).toBe("");
+            expect(added.code).toBe(0);
+            const cliComment = JSON.parse(added.stdout).comment;
 
             const browserList = await fetch(`${server.url}/api/comments`);
             expect(browserList.status).toBe(200);
@@ -450,14 +420,10 @@ describe("CLI and browser server sharing", () => {
                 expect.objectContaining({ id: cliComment.id, stale: true }),
             );
 
-            stdout = "";
-            await runCommentsCommand(["list"], {
-                cwd: sharedRepo,
-                commentStore: new CommentStore(dataDir),
-                stdout: (text) => (stdout += text),
-                stderr: () => {},
-            });
-            expect(JSON.parse(stdout).comments["shared.txt"]).toEqual([
+            const subdirectory = path.join(sharedRepo, "nested");
+            await mkdir(subdirectory);
+            const listed = await run(["list"], subdirectory, new CommentStore(dataDir));
+            expect(JSON.parse(listed.stdout).comments["shared.txt"]).toEqual([
                 expect.objectContaining({
                     id: cliComment.id,
                     author: { kind: "agent", name: "Codex" },

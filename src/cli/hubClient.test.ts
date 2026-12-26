@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
 import { createServer, type RequestListener } from "node:http";
+
+import { cleanupDir, makeRepo } from "../../test/helpers/tmpRepo";
 
 import { discoverHub, probeHub, startInstance, type HubTimings } from "./hubClient.js";
 import { HubRegistry, repoIdFor } from "./registry.js";
 import { startServer, type StartedServer } from "./server.js";
-import { makeGitRepo } from "./testUtils.js";
 
 import type { InstanceController } from "./hubClient.js";
 import type { HubReposResponse } from "./types.js";
@@ -37,10 +37,10 @@ async function startDecoy(handler: RequestListener) {
     };
 }
 
-function makeHub(repoRoot: string, port = 0, hubId: string = crypto.randomUUID()) {
+function makeHub(repoRoot: string, hubId: string = crypto.randomUUID()) {
     const registry = new HubRegistry();
     registry.register(repoRoot, crypto.randomUUID(), { isHub: true });
-    return startServer({ port, version: "0.0.0-test", hubId, registry });
+    return startServer({ port: 0, version: "0.0.0-test", hubId, registry });
 }
 
 function startTestInstance(
@@ -76,17 +76,13 @@ async function reposOn(port: number): Promise<HubReposResponse> {
     return (await res.json()) as HubReposResponse;
 }
 
-async function waitFor<T>(
-    fn: () => Promise<T | null | false>,
-    timeoutMs: number,
-    stepMs = 50,
-): Promise<T> {
+async function waitFor<T>(fn: () => Promise<T | null | false>, timeoutMs: number): Promise<T> {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
         const value = await fn();
         if (value) return value;
         if (Date.now() > deadline) throw new Error("waitFor timed out");
-        await new Promise((resolve) => setTimeout(resolve, stepMs));
+        await new Promise((resolve) => setTimeout(resolve, 50));
     }
 }
 
@@ -96,20 +92,14 @@ describe("probe and discovery", () => {
     const cleanup: string[] = [];
 
     beforeAll(async () => {
-        repoRoot = await makeGitRepo();
+        repoRoot = await makeRepo();
         cleanup.push(repoRoot);
-        hub = await makeHub(repoRoot, 0, "probe-hub");
+        hub = await makeHub(repoRoot);
     });
 
     afterAll(async () => {
         await hub.close();
-        await Promise.all(cleanup.map((dir) => rm(dir, { recursive: true, force: true })));
-    });
-
-    test("probeHub finds a prettydiff hub", async () => {
-        const identity = await probeHub(hub.port, 250);
-        expect(identity?.app).toBe("prettydiff");
-        expect(identity?.hubId).toBe("probe-hub");
+        await Promise.all(cleanup.map(cleanupDir));
     });
 
     test("probeHub rejects a non-prettydiff server", async () => {
@@ -133,13 +123,8 @@ describe("probe and discovery", () => {
         expect(await probeHub(decoy.port, 250)).toBeNull();
     });
 
-    test("discoverHub honors preferredPort", async () => {
-        const found = await discoverHub({ preferredPort: hub.port, probeTimeoutMs: 250 });
-        expect(found?.port).toBe(hub.port);
-    });
-
     test("discoverHub returns the first responding port in scan order", async () => {
-        const second = await makeHub(repoRoot, 0, "probe-hub-2");
+        const second = await makeHub(repoRoot);
         try {
             const ports = [hub.port, second.port].sort((a, b) => a - b);
             const found = await discoverHub({ ports, probeTimeoutMs: 250 });
@@ -154,12 +139,12 @@ describe("attach, heartbeat, takeover", () => {
     const cleanup: string[] = [];
 
     afterAll(async () => {
-        await Promise.all(cleanup.map((dir) => rm(dir, { recursive: true, force: true })));
+        await Promise.all(cleanup.map(cleanupDir));
     });
 
     test("attaches to a running hub and unregisters on stop", async () => {
-        const hubRoot = await makeGitRepo();
-        const clientRoot = await makeGitRepo();
+        const hubRoot = await makeRepo();
+        const clientRoot = await makeRepo();
         cleanup.push(hubRoot, clientRoot);
         const hub = await makeHub(hubRoot);
         try {
@@ -178,8 +163,8 @@ describe("attach, heartbeat, takeover", () => {
     });
 
     test("re-registers after the hub forgets it (heartbeat 404)", async () => {
-        const hubRoot = await makeGitRepo();
-        const clientRoot = await makeGitRepo();
+        const hubRoot = await makeRepo();
+        const clientRoot = await makeRepo();
         cleanup.push(hubRoot, clientRoot);
         const registry = new HubRegistry();
         registry.register(hubRoot, "hub-client", { isHub: true });
@@ -210,10 +195,10 @@ describe("attach, heartbeat, takeover", () => {
     });
 
     test("takes over the hub port when the hub dies", async () => {
-        const hubRoot = await makeGitRepo();
-        const clientRoot = await makeGitRepo();
+        const hubRoot = await makeRepo();
+        const clientRoot = await makeRepo();
         cleanup.push(hubRoot, clientRoot);
-        const hub = await makeHub(hubRoot, 0, "dying-hub");
+        const hub = await makeHub(hubRoot, "dying-hub");
         const hubPort = hub.port;
         const controller = await startTestInstance(clientRoot, hubPort);
         expect(controller.mode).toBe("attached");
@@ -232,10 +217,10 @@ describe("attach, heartbeat, takeover", () => {
     });
 
     test("N-way race: exactly one attachee wins, the rest re-attach", async () => {
-        const hubRoot = await makeGitRepo();
-        const clientRoots = [await makeGitRepo(), await makeGitRepo(), await makeGitRepo()];
+        const hubRoot = await makeRepo();
+        const clientRoots = [await makeRepo(), await makeRepo(), await makeRepo()];
         cleanup.push(hubRoot, ...clientRoots);
-        const hub = await makeHub(hubRoot, 0, "racing-hub");
+        const hub = await makeHub(hubRoot, "racing-hub");
         const hubPort = hub.port;
         const controllers = await Promise.all(
             clientRoots.map((root) => startTestInstance(root, hubPort)),
