@@ -8,7 +8,7 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { DiffPayload, FileStatus, ParsedFile } from "../src/cli/types";
+import type { DiffPayload, ParsedFile } from "../src/cli/types";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "..");
@@ -100,7 +100,7 @@ const NOUNS = [
 
 const usedPaths = new Set<string>();
 function uniquePath(): { path: string; ext: Ext } {
-    for (let i = 0; i < 50; i++) {
+    while (true) {
         const dir = pick(DIRS);
         const ext = pick(EXTS);
         const noun1 = pick(NOUNS);
@@ -113,9 +113,6 @@ function uniquePath(): { path: string; ext: Ext } {
             return { path: p, ext };
         }
     }
-    const fallback = `src/generated/file-${usedPaths.size}.ts`;
-    usedPaths.add(fallback);
-    return { path: fallback, ext: "ts" };
 }
 
 const COMMENT_PREFIX: Record<Ext, string> = {
@@ -202,10 +199,10 @@ interface HunkSpec {
 
 function buildHunk(ext: Ext, oldStart: number, newStart: number): HunkSpec {
     const contextBefore = randInt(1, 3);
-    const contextAfter = randInt(1, 3);
+    const minContextAfter = randInt(1, 3);
     const deletes = randInt(5, 38);
     const adds = randInt(5, 38);
-    const interiorContext = randInt(0, 4);
+    const contextAfter = minContextAfter + randInt(0, 4);
 
     const rows: HunkSpec["rows"] = [];
     let oldLines = 0;
@@ -223,11 +220,6 @@ function buildHunk(ext: Ext, oldStart: number, newStart: number): HunkSpec {
     }
     for (let i = 0; i < adds; i++) {
         rows.push({ kind: "+", text: randomLine(ext, lineN++) });
-        newLines++;
-    }
-    for (let i = 0; i < interiorContext; i++) {
-        rows.push({ kind: " ", text: randomLine(ext, lineN++) });
-        oldLines++;
         newLines++;
     }
     for (let i = 0; i < contextAfter; i++) {
@@ -294,14 +286,10 @@ function buildContentsFromHunks(
     };
 }
 
-function shortSha(n: number): string {
-    return n.toString(16).padStart(7, "0").slice(0, 7);
-}
-
 let shaCounter = 0x1000000;
 function nextSha(): string {
     shaCounter += 0x12345;
-    return shortSha(shaCounter);
+    return shaCounter.toString(16);
 }
 
 function buildModified(path: string, ext: Ext, hunkCount: number): ParsedFile {
@@ -424,7 +412,7 @@ function buildRenamedNoEdits(newPath: string, oldPath: string): ParsedFile {
 function buildSkipped(path: string, reason: "binary" | "too-large" | "no-hunks"): ParsedFile {
     return {
         path,
-        status: "modified" as FileStatus,
+        status: "modified",
         additions: 0,
         deletions: 0,
         rawPatch: "",
