@@ -210,18 +210,15 @@ export async function startInstance(options: InstanceOptions): Promise<InstanceC
 
     async function runHeartbeat(): Promise<void> {
         if (state.stopped || state.mode !== "attached") return;
-        let result = await sendHeartbeat(
+        const result = await sendHeartbeat(
             state.hubPort,
             state.repoId,
             options.clientId,
             t.heartbeatTimeoutMs,
         );
         if (state.stopped) return;
-        if (result === "unknown") {
-            // Pruned after a sleep, or a new hub took the port: re-register.
-            if (await tryAttach(state.hubPort)) return;
-            result = "refused";
-        }
+        // Pruned after a sleep, or a new hub took the port: re-register.
+        if (result === "unknown" && (await tryAttach(state.hubPort))) return;
         if (result === "ok") {
             scheduleHeartbeat();
             return;
@@ -298,9 +295,7 @@ export async function startInstance(options: InstanceOptions): Promise<InstanceC
             return state.mode;
         },
         get url() {
-            return state.mode === "hub"
-                ? (state.server?.url ?? hubUrl(state.hubPort, ""))
-                : hubUrl(state.hubPort, `/?repo=${state.repoId}`);
+            return hubUrl(state.hubPort, state.mode === "hub" ? "" : `/?repo=${state.repoId}`);
         },
         stop: async () => {
             state.stopped = true;
