@@ -37,7 +37,6 @@ function mockServer(...repos: Array<() => Promise<Response> | Response>) {
             target: "working-tree",
             branches: [],
             head: "abc123",
-            generatedAt: "2026-09-11T00:00:00Z",
         });
     }) as typeof fetch;
 }
