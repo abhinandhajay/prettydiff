@@ -1,30 +1,32 @@
+import { prepareFileTreeInput } from "@pierre/trees";
+
 import type { ParsedFile } from "./types";
 
-/**
- * Compare two file paths the way @pierre/trees displays them: walk segments left-to-right; at the
- * first differing segment, paths inside a deeper directory win over paths that terminate at this
- * level (folders before files), and otherwise compare case-insensitively + numerically.
- */
-export function compareTreePath(a: string, b: string): number {
-    const aParts = a.split("/");
-    const bParts = b.split("/");
-    const minLen = Math.min(aParts.length, bParts.length);
-
-    for (let i = 0; i < minLen; i++) {
-        if (aParts[i] === bParts[i]) continue;
-        const aIsDir = i < aParts.length - 1;
-        const bIsDir = i < bParts.length - 1;
-        if (aIsDir && !bIsDir) return -1;
-        if (!aIsDir && bIsDir) return 1;
-        return aParts[i].localeCompare(bParts[i], undefined, {
-            sensitivity: "base",
-            numeric: true,
-        });
+// A diff can delete `link` and add `link/a.ts`. The tree rejects a file and a
+// folder that share a path, so the file's row gets a label of its own.
+export function buildTreePaths(files: ParsedFile[]): Map<string, string> {
+    const dirs = new Set<string>();
+    for (const { path } of files) {
+        for (let idx = path.indexOf("/"); idx !== -1; idx = path.indexOf("/", idx + 1)) {
+            dirs.add(path.slice(0, idx));
+        }
     }
-
-    return aParts.length - bParts.length;
+    const taken = new Set([...dirs, ...files.map((f) => f.path)]);
+    const treePaths = new Map<string, string>();
+    for (const { path } of files) {
+        let treePath = path;
+        if (dirs.has(path)) while (taken.has(treePath)) treePath += " (file)";
+        taken.add(treePath);
+        treePaths.set(path, treePath);
+    }
+    return treePaths;
 }
 
+/** Puts files in the order the sidebar tree lists them. */
 export function sortFilesForTree(files: ParsedFile[]): ParsedFile[] {
-    return [...files].sort((a, b) => compareTreePath(a.path, b.path));
+    const treePaths = buildTreePaths(files);
+    const { paths } = prepareFileTreeInput([...treePaths.values()]);
+    const position = new Map(paths.map((path, index) => [path, index]));
+    const positionOf = (file: ParsedFile) => position.get(treePaths.get(file.path)!)!;
+    return [...files].sort((a, b) => positionOf(a) - positionOf(b));
 }
