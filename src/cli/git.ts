@@ -7,21 +7,14 @@ import parseDiffLib from "parse-diff";
 import type { BranchRef, DiffOptions, DiffPayload, ParsedFile, FileStatus } from "./types.js";
 
 const NULL_DEVICE = process.platform === "win32" ? "NUL" : "/dev/null";
-const MAX_UNTRACKED_BYTES = 512 * 1024;
 const MAX_CONTENT_BYTES = 512 * 1024;
-
-interface RunResult {
-    stdout: string;
-    stderr: string;
-    code: number;
-}
 
 function run(
     cmd: string,
     args: string[],
     cwd: string,
     allowedExitCodes: number[] = [0],
-): Promise<RunResult> {
+): Promise<string> {
     return new Promise((resolve, reject) => {
         const child = spawn(cmd, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
         let stdout = "";
@@ -34,7 +27,7 @@ function run(
         child.on("close", (code: number | null) => {
             const c = code ?? 0;
             if (allowedExitCodes.includes(c)) {
-                resolve({ stdout, stderr, code: c });
+                resolve(stdout);
             } else {
                 reject(
                     new Error(
@@ -48,8 +41,7 @@ function run(
 
 export async function getRepoRoot(cwd: string): Promise<string | null> {
     try {
-        const r = await run("git", ["rev-parse", "--show-toplevel"], cwd);
-        return r.stdout.trim() || null;
+        return (await run("git", ["rev-parse", "--show-toplevel"], cwd)).trim() || null;
     } catch {
         return null;
     }
@@ -68,13 +60,13 @@ export async function canonicalRepoRoot(cwd: string): Promise<string | null> {
 
 export async function getBranch(cwd: string): Promise<string> {
     try {
-        const r = await run("git", ["rev-parse", "--abbrev-ref", "HEAD"], cwd);
-        return r.stdout.trim();
+        // Prints an empty name when a branch is itself called HEAD.
+        return (await run("git", ["rev-parse", "--abbrev-ref", "HEAD"], cwd)).trim();
     } catch {
         // Before the first commit HEAD only resolves as a symbolic ref.
         try {
-            const r = await run("git", ["symbolic-ref", "--short", "-q", "HEAD"], cwd);
-            return r.stdout.trim() || "(detached)";
+            const symbolicRef = await run("git", ["symbolic-ref", "--short", "-q", "HEAD"], cwd);
+            return symbolicRef.trim() || "(detached)";
         } catch {
             return "(detached)";
         }
@@ -83,14 +75,14 @@ export async function getBranch(cwd: string): Promise<string> {
 
 async function getBranches(cwd: string, currentBranch: string): Promise<BranchRef[]> {
     try {
-        const r = await run(
+        const refs = await run(
             "git",
             ["for-each-ref", "--format=%(refname:short)", "refs/heads", "refs/remotes"],
             cwd,
         );
         const seen = new Set<string>();
         const branches: BranchRef[] = [];
-        for (const line of r.stdout.split("\n")) {
+        for (const line of refs.split("\n")) {
             const name = line.trim();
             if (!name || name.endsWith("/HEAD") || seen.has(name)) continue;
             seen.add(name);
@@ -99,23 +91,18 @@ async function getBranches(cwd: string, currentBranch: string): Promise<BranchRe
                 ...(name === currentBranch ? { current: true } : {}),
             });
         }
-        if (currentBranch && currentBranch !== "HEAD" && currentBranch !== "(detached)") {
-            if (!seen.has(currentBranch)) {
-                branches.unshift({ name: currentBranch, current: true });
-            }
+        if (currentBranch && currentBranch !== "HEAD" && !seen.has(currentBranch)) {
+            branches.unshift({ name: currentBranch, current: true });
         }
         return branches.sort((a, b) => a.name.localeCompare(b.name));
     } catch {
-        return currentBranch && currentBranch !== "(detached)"
-            ? [{ name: currentBranch, current: true }]
-            : [{ name: "HEAD", current: true }];
+        return [{ name: currentBranch || "HEAD", current: true }];
     }
 }
 
 async function getHead(cwd: string): Promise<string> {
     try {
-        const r = await run("git", ["rev-parse", "--short", "HEAD"], cwd);
-        return r.stdout.trim();
+        return (await run("git", ["rev-parse", "--short", "HEAD"], cwd)).trim();
     } catch {
         return "";
     }
@@ -127,7 +114,7 @@ async function getTrackedDiff(
     newRef: string | null,
     filePaths?: string[],
 ): Promise<string> {
-    const r = await run(
+    const patch = await run(
         "git",
         [
             ...(filePaths ? ["--literal-pathspecs"] : []),
@@ -144,7 +131,7 @@ async function getTrackedDiff(
         ],
         cwd,
     );
-    return normalizeLineEndings(r.stdout);
+    return normalizeLineEndings(patch);
 }
 
 async function includeRenamePairs(
@@ -154,7 +141,7 @@ async function includeRenamePairs(
     filePaths: string[],
 ): Promise<string[]> {
     const requestedPaths = new Set(filePaths);
-    const r = await run(
+    const nameStatus = await run(
         "git",
         [
             "diff",
@@ -167,7 +154,7 @@ async function includeRenamePairs(
         ],
         cwd,
     );
-    const fields = r.stdout.split("\0");
+    const fields = nameStatus.split("\0");
     for (let index = 0; index < fields.length;) {
         const status = fields[index++];
         if (!status) continue;
@@ -186,10 +173,9 @@ async function includeRenamePairs(
 
 async function getFileAtRef(cwd: string, ref: string, relPath: string): Promise<string | null> {
     try {
-        // exit 128 means the path doesn't exist at the ref (e.g. an added file).
-        const r = await run("git", ["show", `${ref}:${relPath}`], cwd, [0, 128]);
-        return r.code === 0 ? r.stdout : null;
+        return await run("git", ["show", `${ref}:${relPath}`], cwd);
     } catch {
+        // exit 128 means the path doesn't exist at the ref (e.g. an added file).
         return null;
     }
 }
@@ -213,7 +199,6 @@ function normalizeLineEndings(contents: string): string {
 interface FileSides {
     oldContents: string;
     newContents: string;
-    sizeBytes: number;
 }
 
 async function loadFileSides(
@@ -245,12 +230,11 @@ async function loadFileSides(
     return {
         oldContents: normalizeLineEndings(oldContents),
         newContents: normalizeLineEndings(newContents),
-        sizeBytes,
     };
 }
 
 async function getUntrackedFiles(cwd: string, filePaths?: string[]): Promise<string[]> {
-    const r = await run(
+    const paths = await run(
         "git",
         [
             ...(filePaths ? ["--literal-pathspecs"] : []),
@@ -262,14 +246,10 @@ async function getUntrackedFiles(cwd: string, filePaths?: string[]): Promise<str
         ],
         cwd,
     );
-    if (!r.stdout) return [];
-    return r.stdout.split("\0").filter(Boolean);
+    return paths.split("\0").filter(Boolean);
 }
 
-async function synthesizeUntrackedPatch(
-    cwd: string,
-    relPath: string,
-): Promise<{ patch: string; tooLarge?: boolean }> {
+async function loadUntrackedFile(cwd: string, relPath: string): Promise<ParsedFile[]> {
     const abs = path.join(cwd, relPath);
     let size = 0;
     try {
@@ -279,43 +259,37 @@ async function synthesizeUntrackedPatch(
             const target = await readlink(abs, "utf8");
             const lines = target.split("\n");
             if (target.endsWith("\n")) lines.pop();
-            return {
-                patch: normalizeLineEndings(
-                    [
-                        `diff --git ${quoteGitPath(`a/${relPath}`)} ${quoteGitPath(`b/${relPath}`)}`,
-                        "new file mode 120000",
-                        "--- /dev/null",
-                        `+++ ${quoteGitPath(`b/${relPath}`)}`,
-                        `@@ -0,0 +1,${lines.length} @@`,
-                        ...lines.map((line) => `+${line}`),
-                        ...(target.endsWith("\n") ? [] : ["\\ No newline at end of file"]),
-                        "",
-                    ].join("\n"),
-                ),
-            };
+            const patch = [
+                `diff --git ${quoteGitPath(`a/${relPath}`)} ${quoteGitPath(`b/${relPath}`)}`,
+                "new file mode 120000",
+                "--- /dev/null",
+                `+++ ${quoteGitPath(`b/${relPath}`)}`,
+                `@@ -0,0 +1,${lines.length} @@`,
+                ...lines.map((line) => `+${line}`),
+                ...(target.endsWith("\n") ? [] : ["\\ No newline at end of file"]),
+                "",
+            ].join("\n");
+            return parseFileBlock(normalizeLineEndings(patch), true);
         }
         size = s.size;
     } catch {
-        return { patch: "" };
+        return [];
     }
 
-    if (size > MAX_UNTRACKED_BYTES) {
-        // Placeholder hunk keeps the file visible in the payload; the caller
-        // marks it too-large and clears the patch before serving.
-        const kb = Math.round(size / 1024);
-        const patch = [
-            `diff --git ${quoteGitPath(`a/${relPath}`)} ${quoteGitPath(`b/${relPath}`)}`,
-            `new file mode 100644`,
-            `--- /dev/null`,
-            `+++ ${quoteGitPath(`b/${relPath}`)}`,
-            `@@ -0,0 +1,1 @@`,
-            `+[prettydiff: file skipped — ${kb} KB exceeds 512 KB limit]`,
-            "",
-        ].join("\n");
-        return { patch, tooLarge: true };
+    if (size > MAX_CONTENT_BYTES) {
+        return [
+            {
+                path: relPath,
+                status: "untracked",
+                additions: 0,
+                deletions: 0,
+                rawPatch: "",
+                skipped: { reason: "too-large" },
+            },
+        ];
     }
 
-    const r = await run(
+    const patch = await run(
         "git",
         [
             "diff",
@@ -331,9 +305,7 @@ async function synthesizeUntrackedPatch(
         cwd,
         [0, 1],
     );
-    if (!r.stdout) return { patch: "" };
-
-    return { patch: normalizeLineEndings(r.stdout) };
+    return parseFileBlock(normalizeLineEndings(patch), true);
 }
 
 function splitCombinedPatch(combined: string): string[] {
@@ -411,32 +383,15 @@ function parseGitPatch(block: string): parseDiffLib.File[] {
     return parsed;
 }
 
-function getPatchPaths(patch: string): Set<string> {
-    const paths = new Set<string>();
-    for (const block of splitCombinedPatch(patch)) {
-        for (const parsed of parseGitPatch(block)) {
-            const { path: filePath, oldPath } = normalizePath(parsed);
-            paths.add(filePath);
-            if (oldPath) paths.add(oldPath);
-        }
-    }
-    return paths;
-}
-
-function inferStatus(parsed: parseDiffLib.File, isUntracked: boolean): FileStatus {
+function inferStatus(
+    parsed: parseDiffLib.File,
+    oldPath: string | undefined,
+    isUntracked: boolean,
+): FileStatus {
     if (isUntracked) return "untracked";
     if (parsed.new) return "added";
     if (parsed.deleted) return "deleted";
-    if (
-        parsed.from &&
-        parsed.to &&
-        parsed.from !== parsed.to &&
-        parsed.from !== "/dev/null" &&
-        parsed.to !== "/dev/null"
-    ) {
-        return "renamed";
-    }
-    return "modified";
+    return oldPath ? "renamed" : "modified";
 }
 
 function normalizePath(parsed: parseDiffLib.File): {
@@ -449,6 +404,27 @@ function normalizePath(parsed: parseDiffLib.File): {
     if (parsed.new && to) return { path: to };
     if (from && to && from !== to) return { path: to, oldPath: from };
     return { path: to ?? from ?? "(unknown)" };
+}
+
+function parseFileBlock(block: string, isUntracked: boolean): ParsedFile[] {
+    const isBinary = /^Binary files .* differ$/m.test(block);
+    return parseGitPatch(block).map((parsed) => {
+        const { path: filePath, oldPath } = normalizePath(parsed);
+        const skipped: ParsedFile["skipped"] = isBinary
+            ? { reason: "binary" }
+            : parsed.chunks.length === 0
+              ? { reason: "no-hunks" }
+              : undefined;
+        return {
+            path: filePath,
+            oldPath,
+            status: inferStatus(parsed, oldPath, isUntracked),
+            additions: parsed.additions,
+            deletions: parsed.deletions,
+            rawPatch: skipped ? "" : block,
+            skipped,
+        };
+    });
 }
 
 async function isCommit(cwd: string, ref: string): Promise<boolean> {
@@ -465,23 +441,16 @@ async function resolveTargetRef(
     requestedTargetRef: string | undefined,
     currentBranch: string,
 ): Promise<string> {
-    const fallback = currentBranch && currentBranch !== "(detached)" ? currentBranch : "HEAD";
+    const fallback = currentBranch || "HEAD";
     const targetRef = requestedTargetRef?.trim() || fallback;
-    try {
-        await run("git", ["rev-parse", "--verify", `${targetRef}^{commit}`], cwd);
-        return targetRef;
-    } catch {
-        return fallback;
-    }
+    return (await isCommit(cwd, targetRef)) ? targetRef : fallback;
 }
 
 async function resolveMergeBase(cwd: string, targetRef: string): Promise<string | null> {
     try {
-        // exit 1 means no common ancestor (unrelated histories).
-        const r = await run("git", ["merge-base", targetRef, "HEAD"], cwd, [0, 1]);
-        const sha = r.stdout.trim();
-        return r.code === 0 && sha ? sha : null;
+        return (await run("git", ["merge-base", targetRef, "HEAD"], cwd)).trim() || null;
     } catch {
+        // exit 1 means no common ancestor (unrelated histories).
         return null;
     }
 }
@@ -532,7 +501,7 @@ async function buildDiffPayload(
     // An unborn repo has no commits, so diff against the empty tree instead of HEAD.
     const emptyTree = head
         ? null
-        : (await run("git", ["hash-object", "-t", "tree", "--stdin"], repoRoot)).stdout.trim();
+        : (await run("git", ["hash-object", "-t", "tree", "--stdin"], repoRoot)).trim();
     const includeWorkingTree = target !== "branch" || (requestedOptions.includeWorkingTree ?? true);
     // An orphan branch can still compare its working tree against a committed
     // target branch, but it has no commits of its own to compare.
@@ -559,62 +528,20 @@ async function buildDiffPayload(
         minimalMetadata ? Promise.resolve([]) : getBranches(repoRoot, branch),
     ]);
 
-    const trackedPaths = getPatchPaths(trackedPatch);
-    const synthesized = await Promise.all(
+    const trackedFiles = splitCombinedPatch(trackedPatch).flatMap((block) =>
+        parseFileBlock(block, false),
+    );
+    const trackedPaths = new Set(trackedFiles.flatMap((file) => [file.path, file.oldPath]));
+    const untrackedFiles = await Promise.all(
         untrackedList
             .filter((rel) => !trackedPaths.has(rel))
-            .map(async (rel) => ({
-                rel,
-                ...(await synthesizeUntrackedPatch(repoRoot, rel)),
-            })),
+            .map((rel) => loadUntrackedFile(repoRoot, rel)),
     );
-    const untrackedPaths = new Set<string>();
-    const oversizedPaths = new Set<string>();
-    const untrackedPatches: string[] = [];
-    for (const { rel, patch, tooLarge } of synthesized) {
-        if (patch) {
-            untrackedPaths.add(rel);
-            if (tooLarge) oversizedPaths.add(rel);
-            untrackedPatches.push(patch);
-        }
-    }
-
-    const combined = [trackedPatch, ...untrackedPatches].filter((s) => s && s.trim()).join("\n");
-
-    const fileBlocks = splitCombinedPatch(combined);
-
-    const files: ParsedFile[] = [];
-    for (const block of fileBlocks) {
-        const parsedArr = parseGitPatch(block);
-        const isBinary = /^Binary files .* differ$/m.test(block);
-        for (const p of parsedArr) {
-            const { path: filePath, oldPath } = normalizePath(p);
-            const isUntracked = untrackedPaths.has(filePath);
-            const status = inferStatus(p, isUntracked);
-            const hasHunks = (p.chunks?.length ?? 0) > 0;
-            const skipped: ParsedFile["skipped"] = isBinary
-                ? { reason: "binary" }
-                : oversizedPaths.has(filePath)
-                  ? { reason: "too-large" }
-                  : !hasHunks
-                    ? { reason: "no-hunks" }
-                    : undefined;
-            files.push({
-                path: filePath,
-                oldPath,
-                status,
-                additions: p.additions ?? 0,
-                deletions: p.deletions ?? 0,
-                rawPatch: skipped ? "" : block,
-                ...(isBinary ? { binary: true } : {}),
-                ...(skipped ? { skipped } : {}),
-            });
-        }
-    }
+    const files = [...trackedFiles, ...untrackedFiles.flat()];
 
     await Promise.all(
         files.map(async (file) => {
-            if (file.skipped || file.binary) return;
+            if (file.skipped) return;
             const sides = await loadFileSides(repoRoot, file, baseRef, newRef);
             if (sides === "too-large") {
                 file.rawPatch = "";
@@ -635,7 +562,6 @@ async function buildDiffPayload(
         ...(targetRef ? { targetRef } : {}),
         ...(mergeBase ? { mergeBase } : {}),
         ...(target === "branch" ? { includeWorkingTree } : {}),
-        generatedAt: new Date().toISOString(),
         files,
     };
 }

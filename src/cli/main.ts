@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import os from "node:os";
 
 import mri from "mri";
@@ -11,6 +12,7 @@ import { HubRegistry } from "./registry.js";
 import { startServer } from "./server.js";
 import { runSkillCommand, skillInstallHint } from "./skill.js";
 import { checkForUpdate, detectInstaller, formatUpdateNotice } from "./update.js";
+import { usageError } from "./usage.js";
 
 export const HELP = `prettydiff — view Git changes and share review comments
 
@@ -70,13 +72,8 @@ export function parseArgs(argv: string[]): Args {
 }
 
 async function readVersion(): Promise<string> {
-    try {
-        const url = new URL("../../package.json", import.meta.url);
-        const text = await (await import("node:fs/promises")).readFile(url, "utf8");
-        return JSON.parse(text).version ?? "0.0.0";
-    } catch {
-        return "0.0.0";
-    }
+    const url = new URL("../../package.json", import.meta.url);
+    return JSON.parse(await readFile(url, "utf8")).version;
 }
 
 export async function main(argv: string[], options: MainOptions = {}): Promise<number> {
@@ -92,8 +89,7 @@ export async function main(argv: string[], options: MainOptions = {}): Promise<n
         return runSkillCommand(argv.slice(1), { stdout, stderr });
     }
     if (command && !command.startsWith("-")) {
-        stderr(`prettydiff: unknown command: ${command}\nRun "prettydiff --help" for usage.\n`);
-        return 2;
+        return usageError({ stderr }, `unknown command: ${command}`, "prettydiff");
     }
 
     const args = parseArgs(argv);

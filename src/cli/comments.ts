@@ -1,9 +1,11 @@
 import mri from "mri";
 
 import { CommentStore } from "./commentStore.js";
-import { canonicalRepoRoot, getDiffFile, getDiffPayloadForFiles } from "./git.js";
+import { canonicalRepoRoot, getDiffFile } from "./git.js";
 import { repoIdFor } from "./registry.js";
-import { createValidatedComment, stampStale } from "./review.js";
+import { createValidatedComment } from "./review.js";
+import { reviewSnapshot } from "./reviewSnapshot.js";
+import { usageError } from "./usage.js";
 
 import type { DiffOptions } from "./types.js";
 
@@ -100,14 +102,23 @@ Example:
   prettydiff comments delete --id 3e22c8d0
 `;
 
+const TARGET_FLAGS = ["help", "target", "target-ref", "include-working-tree"];
+const COMMANDS: Record<string, { help: string; flags: string[] }> = {
+    list: { help: COMMENTS_LIST_HELP, flags: TARGET_FLAGS },
+    add: {
+        help: COMMENTS_ADD_HELP,
+        flags: [...TARGET_FLAGS, "file", "side", "line", "body", "author"],
+    },
+    update: { help: COMMENTS_UPDATE_HELP, flags: ["help", "id", "body"] },
+    delete: { help: COMMENTS_DELETE_HELP, flags: ["help", "id"] },
+};
+
 interface CommandIo {
     cwd: string;
     stdout: (text: string) => void;
     stderr: (text: string) => void;
     commentStore?: CommentStore;
 }
-
-const TARGET_FLAGS = new Set(["help", "target", "target-ref", "include-working-tree"]);
 
 function flagName(arg: string): string | null {
     if (!arg.startsWith("--")) return null;
@@ -147,13 +158,8 @@ function joinDashValues(argv: string[]): string[] {
     return joined;
 }
 
-function unknownFlag(argv: string[], allowed: Set<string>): string | undefined {
-    return argv.map(flagName).find((name) => name !== null && !allowed.has(name)) ?? undefined;
-}
-
-function usageError(io: CommandIo, message: string, command: string): number {
-    io.stderr(`prettydiff: ${message}\nRun "${command} --help" for usage.\n`);
-    return 2;
+function unknownFlag(argv: string[], allowed: string[]): string | undefined {
+    return argv.map(flagName).find((name) => name !== null && !allowed.includes(name)) ?? undefined;
 }
 
 function parseTarget(args: Record<string, unknown>): DiffOptions | string {
@@ -179,20 +185,6 @@ function parseTarget(args: Record<string, unknown>): DiffOptions | string {
     };
 }
 
-async function repository(io: CommandIo) {
-    const repoRoot = await canonicalRepoRoot(io.cwd);
-    if (!repoRoot) throw new Error("not a git repository");
-    return { repoRoot, repoId: repoIdFor(repoRoot) };
-}
-
-function findComment<T extends { id: string }>(comments: Record<string, T[]>, id: string): T {
-    const comment = Object.values(comments)
-        .flat()
-        .find((item) => item.id === id);
-    if (!comment) throw new Error("comment not found");
-    return comment;
-}
-
 function writeJson(io: CommandIo, value: unknown): number {
     io.stdout(JSON.stringify(value, null, 2) + "\n");
     return 0;
@@ -205,97 +197,54 @@ export async function runCommentsCommand(argv: string[], io: CommandIo): Promise
         return 0;
     }
 
-    const helpByCommand: Record<string, string> = {
-        list: COMMENTS_LIST_HELP,
-        add: COMMENTS_ADD_HELP,
-        update: COMMENTS_UPDATE_HELP,
-        delete: COMMENTS_DELETE_HELP,
-    };
-    const help = Object.hasOwn(helpByCommand, command) ? helpByCommand[command] : undefined;
-    if (!help) return usageError(io, `unknown comments command: ${command}`, "prettydiff comments");
+    if (!Object.hasOwn(COMMANDS, command)) {
+        return usageError(io, `unknown comments command: ${command}`, "prettydiff comments");
+    }
+    const { help, flags } = COMMANDS[command];
+    const fail = (message: string) => usageError(io, message, `prettydiff comments ${command}`);
 
     const commandArgv = joinDashValues(argv.slice(1));
-    const allowed = new Set(TARGET_FLAGS);
-    if (command === "add") {
-        for (const name of ["file", "side", "line", "body", "author"]) allowed.add(name);
-    } else if (command === "update") {
-        allowed.clear();
-        for (const name of ["help", "id", "body"]) allowed.add(name);
-    } else if (command === "delete") {
-        allowed.clear();
-        for (const name of ["help", "id"]) allowed.add(name);
-    }
-    const unknown = unknownFlag(commandArgv, allowed);
-    if (unknown)
-        return usageError(
-            io,
-            `unknown option for comments ${command}: --${unknown}`,
-            `prettydiff comments ${command}`,
-        );
+    const unknown = unknownFlag(commandArgv, flags);
+    if (unknown) return fail(`unknown option for comments ${command}: --${unknown}`);
 
     const args = mri(commandArgv, {
         boolean: ["help", "include-working-tree"],
         string: STRING_FLAGS,
-        default: { "include-working-tree": true },
         alias: { h: "help" },
     });
     if (args.help) {
         io.stdout(help);
         return 0;
     }
-    if (args._.length) {
-        return usageError(
-            io,
-            `unexpected argument: ${args._[0]}`,
-            `prettydiff comments ${command}`,
-        );
-    }
+    if (args._.length) return fail(`unexpected argument: ${args._[0]}`);
 
     const target = parseTarget(args);
-    if (typeof target === "string") {
-        return usageError(io, target, `prettydiff comments ${command}`);
-    }
+    if (typeof target === "string") return fail(target);
 
     if (command === "add") {
-        if (!args.file) return usageError(io, "--file is required", "prettydiff comments add");
+        if (!args.file) return fail("--file is required");
         if (args.side !== "additions" && args.side !== "deletions") {
-            return usageError(
-                io,
-                "--side must be additions or deletions",
-                "prettydiff comments add",
-            );
+            return fail("--side must be additions or deletions");
         }
         const lineNumber = Number(args.line);
         if (!Number.isInteger(lineNumber) || lineNumber < 1) {
-            return usageError(io, "--line must be a positive integer", "prettydiff comments add");
+            return fail("--line must be a positive integer");
         }
-        if (!args.body?.trim()) {
-            return usageError(io, "--body is required", "prettydiff comments add");
-        }
+        if (!args.body?.trim()) return fail("--body is required");
     }
     if (command === "update" && (!args.id || !args.body?.trim())) {
-        return usageError(io, "--id and --body are required", "prettydiff comments update");
+        return fail("--id and --body are required");
     }
-    if (command === "delete" && !args.id) {
-        return usageError(io, "--id is required", "prettydiff comments delete");
-    }
+    if (command === "delete" && !args.id) return fail("--id is required");
 
     try {
-        const { repoRoot, repoId } = await repository(io);
+        const repoRoot = await canonicalRepoRoot(io.cwd);
+        if (!repoRoot) throw new Error("not a git repository");
+        const repoId = repoIdFor(repoRoot);
         const comments = io.commentStore ?? new CommentStore();
         if (command === "list") {
             const snapshot = await comments.get(repoId, repoRoot);
-            const filePaths = Object.keys(snapshot.comments);
-            const payload = filePaths.length
-                ? await getDiffPayloadForFiles(repoRoot, filePaths, target)
-                : undefined;
-            if (payload === null) throw new Error("not a git repository");
-            return writeJson(io, {
-                ...snapshot,
-                comments: payload
-                    ? stampStale(snapshot.comments, payload.files)
-                    : snapshot.comments,
-            });
+            return writeJson(io, (await reviewSnapshot(repoRoot, snapshot, target)).snapshot);
         }
         if (command === "add") {
             const file = await getDiffFile(repoRoot, args.file, target);
@@ -316,7 +265,9 @@ export async function runCommentsCommand(argv: string[], io: CommandIo): Promise
             const snapshot = await comments.update(repoId, repoRoot, args.id, args.body.trim());
             return writeJson(io, {
                 revision: snapshot.revision,
-                comment: findComment(snapshot.comments, args.id),
+                comment: Object.values(snapshot.comments)
+                    .flat()
+                    .find((item) => item.id === args.id),
             });
         }
         const snapshot = await comments.delete(repoId, repoRoot, args.id);

@@ -15,7 +15,6 @@
     ],
     "head": "abc1234",
     "target": "working-tree",
-    "generatedAt": "2026-05-10T12:00:00.000Z",
     "files": [
         {
             "path": "README.md",
@@ -162,7 +161,6 @@
             "status": "modified",
             "additions": 0,
             "deletions": 0,
-            "binary": true,
             "rawPatch": "",
             "skipped": {
                 "reason": "binary"
@@ -175,8 +173,7 @@
             "deletions": 0,
             "rawPatch": "",
             "skipped": {
-                "reason": "too-large",
-                "sizeBytes": 1572864
+                "reason": "too-large"
             }
         },
         {

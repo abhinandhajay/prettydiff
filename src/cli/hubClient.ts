@@ -9,23 +9,22 @@ export interface HubTimings {
     heartbeatTimeoutMs: number;
     heartbeatRetryDelayMs: number;
     takeoverJitterMaxMs: number;
-    takeoverRounds: number;
-    rejoinProbeAttempts: number;
     rejoinProbeDelayMs: number;
 }
 
-export const DEFAULT_TIMINGS: HubTimings = {
+const TAKEOVER_ROUNDS = 3;
+const REJOIN_PROBE_ATTEMPTS = 10;
+
+const DEFAULT_TIMINGS: HubTimings = {
     probeTimeoutMs: 300,
     heartbeatIntervalMs: 5000,
     heartbeatTimeoutMs: 2000,
     heartbeatRetryDelayMs: 1000,
     takeoverJitterMaxMs: 250,
-    takeoverRounds: 3,
-    rejoinProbeAttempts: 10,
     rejoinProbeDelayMs: 200,
 };
 
-export type HeartbeatResult = "ok" | "unknown" | "refused" | "timeout";
+type HeartbeatResult = "ok" | "unknown" | "refused" | "timeout";
 
 function sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -41,27 +40,29 @@ function isAddrInUse(err: unknown): boolean {
     return (err as { code?: string })?.code === "EADDRINUSE";
 }
 
-async function fetchWithTimeout(
-    url: string,
-    init: RequestInit,
-    timeoutMs: number,
-): Promise<Response> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-        return await fetch(url, { ...init, signal: controller.signal });
-    } finally {
-        clearTimeout(timer);
-    }
-}
-
 function hubUrl(port: number, pathname: string): string {
     return `http://127.0.0.1:${port}${pathname}`;
 }
 
+function postHub(
+    port: number,
+    pathname: string,
+    body: unknown,
+    timeoutMs: number,
+): Promise<Response> {
+    return fetch(hubUrl(port, pathname), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+    });
+}
+
 export async function probeHub(port: number, timeoutMs: number): Promise<HubIdentity | null> {
     try {
-        const res = await fetchWithTimeout(hubUrl(port, "/api/hub"), {}, timeoutMs);
+        const res = await fetch(hubUrl(port, "/api/hub"), {
+            signal: AbortSignal.timeout(timeoutMs),
+        });
         if (!res.ok) return null;
         const body = (await res.json()) as HubIdentity;
         return body?.app === "prettydiff" ? body : null;
@@ -72,10 +73,10 @@ export async function probeHub(port: number, timeoutMs: number): Promise<HubIden
 
 export async function discoverHub(options: {
     preferredPort?: number;
-    probeTimeoutMs?: number;
+    probeTimeoutMs: number;
     ports?: number[];
 }): Promise<{ port: number; identity: HubIdentity } | null> {
-    const timeoutMs = options.probeTimeoutMs ?? DEFAULT_TIMINGS.probeTimeoutMs;
+    const timeoutMs = options.probeTimeoutMs;
     if (options.preferredPort) {
         const identity = await probeHub(options.preferredPort, timeoutMs);
         return identity ? { port: options.preferredPort, identity } : null;
@@ -94,22 +95,14 @@ export async function discoverHub(options: {
     return null;
 }
 
-export async function registerWithHub(
+async function registerWithHub(
     port: number,
     repoRoot: string,
     clientId: string,
     timeoutMs: number,
 ): Promise<RegisterResponse | null> {
     try {
-        const res = await fetchWithTimeout(
-            hubUrl(port, "/api/hub/register"),
-            {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({ repoRoot, clientId }),
-            },
-            timeoutMs,
-        );
+        const res = await postHub(port, "/api/hub/register", { repoRoot, clientId }, timeoutMs);
         if (!res.ok) return null;
         return (await res.json()) as RegisterResponse;
     } catch {
@@ -117,22 +110,14 @@ export async function registerWithHub(
     }
 }
 
-export async function sendHeartbeat(
+async function sendHeartbeat(
     port: number,
     repoId: string,
     clientId: string,
     timeoutMs: number,
 ): Promise<HeartbeatResult> {
     try {
-        const res = await fetchWithTimeout(
-            hubUrl(port, "/api/hub/heartbeat"),
-            {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({ repoId, clientId }),
-            },
-            timeoutMs,
-        );
+        const res = await postHub(port, "/api/hub/heartbeat", { repoId, clientId }, timeoutMs);
         if (res.ok) return "ok";
         if (res.status === 404) return "unknown";
         return "timeout";
@@ -141,28 +126,20 @@ export async function sendHeartbeat(
     }
 }
 
-export async function unregisterFromHub(
+async function unregisterFromHub(
     port: number,
     repoId: string,
     clientId: string,
     timeoutMs: number,
 ): Promise<void> {
     try {
-        await fetchWithTimeout(
-            hubUrl(port, "/api/hub/unregister"),
-            {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({ repoId, clientId }),
-            },
-            timeoutMs,
-        );
+        await postHub(port, "/api/hub/unregister", { repoId, clientId }, timeoutMs);
     } catch {
         // best-effort — the hub prunes stale clients anyway
     }
 }
 
-export interface InstanceOptions {
+interface InstanceOptions {
     repoRoot: string;
     clientId: string;
     version: string;
@@ -233,18 +210,15 @@ export async function startInstance(options: InstanceOptions): Promise<InstanceC
 
     async function runHeartbeat(): Promise<void> {
         if (state.stopped || state.mode !== "attached") return;
-        let result = await sendHeartbeat(
+        const result = await sendHeartbeat(
             state.hubPort,
             state.repoId,
             options.clientId,
             t.heartbeatTimeoutMs,
         );
         if (state.stopped) return;
-        if (result === "unknown") {
-            // Pruned after a sleep, or a new hub took the port: re-register.
-            if (await tryAttach(state.hubPort)) return;
-            result = "refused";
-        }
+        // Pruned after a sleep, or a new hub took the port: re-register.
+        if (result === "unknown" && (await tryAttach(state.hubPort))) return;
         if (result === "ok") {
             scheduleHeartbeat();
             return;
@@ -270,7 +244,7 @@ export async function startInstance(options: InstanceOptions): Promise<InstanceC
 
     async function runTakeover(): Promise<void> {
         const oldPort = state.hubPort;
-        for (let round = 0; round < t.takeoverRounds; round++) {
+        for (let round = 0; round < TAKEOVER_ROUNDS; round++) {
             if (state.stopped) return;
             await sleep(Math.random() * t.takeoverJitterMaxMs);
             try {
@@ -283,7 +257,7 @@ export async function startInstance(options: InstanceOptions): Promise<InstanceC
                 if (!isAddrInUse(err)) throw err;
             }
             // Someone else holds the port — wait for the winner to answer.
-            for (let attempt = 0; attempt < t.rejoinProbeAttempts; attempt++) {
+            for (let attempt = 0; attempt < REJOIN_PROBE_ATTEMPTS; attempt++) {
                 if (state.stopped) return;
                 const identity = await probeHub(oldPort, t.probeTimeoutMs);
                 if (identity) {
@@ -321,9 +295,7 @@ export async function startInstance(options: InstanceOptions): Promise<InstanceC
             return state.mode;
         },
         get url() {
-            return state.mode === "hub"
-                ? (state.server?.url ?? hubUrl(state.hubPort, ""))
-                : hubUrl(state.hubPort, `/?repo=${state.repoId}`);
+            return hubUrl(state.hubPort, state.mode === "hub" ? "" : `/?repo=${state.repoId}`);
         },
         stop: async () => {
             state.stopped = true;

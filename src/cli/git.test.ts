@@ -92,9 +92,15 @@ describe("Git-quoted paths", () => {
             }),
         ).toMatchObject({ path: name, newContents: "new\n" });
         await writeRepoFile(repo, name, new Uint8Array([0, 1, 2]));
-        expect(await getDiffFile(repo, name)).toMatchObject({ path: name, binary: true });
+        expect(await getDiffFile(repo, name)).toMatchObject({
+            path: name,
+            skipped: { reason: "binary" },
+        });
         await runGit(repo, "config", "core.quotePath", "false");
-        expect(await getDiffFile(repo, name)).toMatchObject({ path: name, binary: true });
+        expect(await getDiffFile(repo, name)).toMatchObject({
+            path: name,
+            skipped: { reason: "binary" },
+        });
     });
 
     for (const name of names) {
@@ -137,12 +143,6 @@ describe("Git-quoted paths", () => {
                 oldContents: "",
                 newContents: "untracked\n",
             });
-            await writeRepoFile(repo, untrackedName, "x".repeat(513 * 1024));
-            expect(await getDiffFile(repo, untrackedName)).toMatchObject({
-                path: untrackedName,
-                status: "untracked",
-                skipped: { reason: "too-large" },
-            });
         });
     }
 });
@@ -182,10 +182,7 @@ describe("getDiffPayload — working tree", () => {
                 const single = await getDiffFile(repo, filePath);
                 const filtered = (await getDiffPayloadForFiles(repo, [filePath]))!.files;
                 expect(filtered).toHaveLength(1);
-                for (const file of [single, filtered[0]]) {
-                    expect(file).toEqual({ ...expected, rawPatch: expect.any(String) });
-                    expect(file!.rawPatch.trim()).toBe(expected.rawPatch.trim());
-                }
+                for (const file of [single, filtered[0]]) expect(file).toEqual(expected);
             }
             expect(await getDiffFile(repo, "missing.txt")).toBeUndefined();
             expect((await getDiffPayloadForFiles(repo, []))!.files).toEqual([]);
@@ -248,7 +245,6 @@ describe("getDiffPayload — working tree", () => {
         expect(payload.targetRef).toBeUndefined();
         expect(payload.mergeBase).toBeUndefined();
         expect(payload.includeWorkingTree).toBeUndefined();
-        expect(Number.isNaN(Date.parse(payload.generatedAt))).toBe(false);
         expect(payload.branches).toEqual([{ name: "main", current: true }]);
     });
 
@@ -499,7 +495,6 @@ describe("getDiffPayload — working tree", () => {
         const payload = await getDiffPayload(repo);
         const file = fileByPath(payload!.files, "blob.bin");
         expect(file.status).toBe("untracked");
-        expect(file.binary).toBe(true);
         expect(file.skipped).toEqual({ reason: "binary" });
         expect(file.rawPatch).toBe("");
     });
@@ -511,7 +506,7 @@ describe("getDiffPayload — working tree", () => {
         const payload = await getDiffPayload(repo);
         const file = fileByPath(payload!.files, "big.txt");
         expect(file.status).toBe("untracked");
-        expect(file.binary).toBeUndefined();
+        expect(file.additions).toBe(0);
         expect(file.skipped).toEqual({ reason: "too-large" });
         expect(file.rawPatch).toBe("");
     });
@@ -612,6 +607,15 @@ describe("getDiffPayload — branch mode", () => {
         const payload = await getDiffPayload(detached);
         expect(payload!.branch).toBe("HEAD");
         expect(payload!.branches.every((b) => !b.current)).toBe(true);
+    });
+
+    test("a branch called HEAD leaves the current branch unnamed and falls back to HEAD", async () => {
+        const repo = await trackedRepo();
+        await commitFile(repo, "a.txt", "hello\n");
+        await runGit(repo, "update-ref", "refs/heads/HEAD", "HEAD");
+        const payload = await getDiffPayload(repo, { target: "branch", targetRef: "typo" });
+        expect(payload!.targetRef).toBe("HEAD");
+        expect(payload!.branches.map((b) => b.name)).not.toContain("");
     });
 
     test("unrelated histories produce a payload without a merge base", async () => {

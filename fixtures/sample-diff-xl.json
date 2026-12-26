@@ -15,7 +15,6 @@
     ],
     "head": "deadbeef0123456789abcdef0123456789abcdef",
     "target": "working-tree",
-    "generatedAt": "2026-05-19T00:00:00.000Z",
     "files": [
         {
             "path": "src/components/job-service.sh",
@@ -477,7 +476,6 @@
             "additions": 0,
             "deletions": 0,
             "rawPatch": "",
-            "binary": true,
             "skipped": {
                 "reason": "binary"
             }
@@ -489,8 +487,7 @@
             "deletions": 0,
             "rawPatch": "",
             "skipped": {
-                "reason": "too-large",
-                "sizeBytes": 5000000
+                "reason": "too-large"
             }
         },
         {

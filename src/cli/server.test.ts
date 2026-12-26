@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { once } from "node:events";
 import { symlink } from "node:fs/promises";
+import { connect } from "node:net";
 import os from "node:os";
 import path from "node:path";
 
@@ -222,6 +224,19 @@ describe("close", () => {
         await srv.close();
         await expect(fetch(`${srv.url}/api/diff`)).rejects.toThrow();
     });
+
+    test("cuts a half-sent request that is still open", async () => {
+        const srv = await startTestServer(repo);
+        const socket = connect(srv.port, "127.0.0.1");
+        socket.on("error", () => {});
+        await once(socket, "connect");
+        socket.write("GET /api/hub HTTP/1.1\r\nHost: 127");
+        // Let the server accept the connection before it shuts down.
+        await (await fetch(`${srv.url}/api/hub`)).text();
+        const closed = once(socket, "close");
+        await srv.close();
+        await closed;
+    });
 });
 
 describe("hub server", () => {
@@ -327,13 +342,27 @@ describe("hub server", () => {
         expect(res.status).toBe(403);
     });
 
-    test("mutating endpoints reject non-JSON content types", async () => {
-        const res = await fetch(`${base}/api/hub/register`, {
-            method: "POST",
-            headers: { "content-type": "text/plain" },
-            body: JSON.stringify({ repoRoot: otherRoot, clientId: "c9" }),
-        });
-        expect(res.status).toBe(415);
+    test.each([
+        ["POST", "/api/hub/register"],
+        ["POST", "/api/hub/heartbeat"],
+        ["POST", "/api/hub/unregister"],
+        ["POST", "/api/comments/import"],
+        ["POST", "/api/comments"],
+        ["PATCH", "/api/comments/some-id"],
+        ["DELETE", "/api/comments/some-id"],
+        ["POST", "/api/not-a-route"],
+    ])("%s %s rejects non-JSON content types", async (method, route) => {
+        for (const type of ["text/plain", "application/x-www-form-urlencoded", undefined]) {
+            const res = await fetch(base + route, {
+                method,
+                headers: type ? { "content-type": type } : {},
+                body: new TextEncoder().encode(
+                    JSON.stringify({ repoRoot: otherRoot, clientId: "c9" }),
+                ),
+            });
+            expect(res.status).toBe(415);
+            expect(await res.json()).toEqual({ error: "expected application/json" });
+        }
     });
 
     test("/api/diff without repo serves the hub repo", async () => {
