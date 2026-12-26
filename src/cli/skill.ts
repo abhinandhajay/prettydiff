@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import mri from "mri";
 
 import { isEnvTrue } from "./update.js";
+import { usageError } from "./usage.js";
 
 export const SKILL_HELP = `prettydiff skill — install the packaged agent skill
 
@@ -93,21 +94,16 @@ export async function runSkillCommand(argv: string[], io: SkillIo): Promise<numb
         return 0;
     }
     if (command !== "install") {
-        io.stderr(
-            `prettydiff: unknown skill command: ${command}\nRun "prettydiff skill --help" for usage.\n`,
-        );
-        return 2;
+        return usageError(io, `unknown skill command: ${command}`, "prettydiff skill");
     }
+    const fail = (message: string) => usageError(io, message, "prettydiff skill install");
     const unknown = argv.slice(1).find((arg) => {
         if (!arg.startsWith("--")) return false;
         const name = arg.slice(2).split("=", 1)[0];
         return name !== "agent" && name !== "help";
     });
     if (unknown) {
-        io.stderr(
-            `prettydiff: unknown option for skill install: ${unknown}\nRun "prettydiff skill install --help" for usage.\n`,
-        );
-        return 2;
+        return fail(`unknown option for skill install: ${unknown}`);
     }
     const args = mri(argv.slice(1), {
         boolean: ["help"],
@@ -120,16 +116,10 @@ export async function runSkillCommand(argv: string[], io: SkillIo): Promise<numb
         return 0;
     }
     if (args._.length) {
-        io.stderr(
-            `prettydiff: unexpected argument: ${args._[0]}\nRun "prettydiff skill install --help" for usage.\n`,
-        );
-        return 2;
+        return fail(`unexpected argument: ${args._[0]}`);
     }
     if (args.agent !== "all" && args.agent !== "codex" && args.agent !== "claude") {
-        io.stderr(
-            `prettydiff: --agent must be all, codex, or claude\nRun "prettydiff skill install --help" for usage.\n`,
-        );
-        return 2;
+        return fail("--agent must be all, codex, or claude");
     }
 
     try {

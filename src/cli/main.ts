@@ -11,6 +11,7 @@ import { HubRegistry } from "./registry.js";
 import { startServer } from "./server.js";
 import { runSkillCommand, skillInstallHint } from "./skill.js";
 import { checkForUpdate, detectInstaller, formatUpdateNotice } from "./update.js";
+import { usageError } from "./usage.js";
 
 export const HELP = `prettydiff — view Git changes and share review comments
 
@@ -92,8 +93,7 @@ export async function main(argv: string[], options: MainOptions = {}): Promise<n
         return runSkillCommand(argv.slice(1), { stdout, stderr });
     }
     if (command && !command.startsWith("-")) {
-        stderr(`prettydiff: unknown command: ${command}\nRun "prettydiff --help" for usage.\n`);
-        return 2;
+        return usageError({ stderr }, `unknown command: ${command}`, "prettydiff");
     }
 
     const args = parseArgs(argv);
