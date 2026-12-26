@@ -23,7 +23,7 @@ A refined local web viewer for your Git changes. Run `prettydiff` inside any Git
 
 ## Installation
 
-Requirements: Node `>=18.17` and Git.
+Requirements: Node `>=22.12.0` and Git.
 
 ```sh
 npm install -g @abhinandhajay/prettydiff
@@ -86,7 +86,7 @@ prettydiff prints a one-line update notice on startup when a newer version is on
 
 ## Development
 
-Prerequisites: [Bun](https://bun.sh), Node `>=18.17`, Git.
+Prerequisites: [Bun](https://bun.sh), Node `>=22.12.0`, Git.
 
 ```sh
 git clone <repo>
