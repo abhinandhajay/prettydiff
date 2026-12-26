@@ -817,7 +817,6 @@ export function DiffViewer({
             />
             <div className="relative flex min-h-0 flex-1 overflow-hidden">
                 <ResizablePanelGroup
-                    direction="horizontal"
                     className={cn(
                         "relative min-h-0 flex-1 overflow-hidden",
                         animatePanel && "resizable-panel-animated",
