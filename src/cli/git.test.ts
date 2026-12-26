@@ -11,7 +11,13 @@ import {
     writeRepoFile,
 } from "../../test/helpers/tmpRepo";
 
-import { getDiffFile, getDiffPayload, getDiffPayloadForFiles, getRepoRoot } from "./git.js";
+import {
+    getDiffFile,
+    getDiffPayload,
+    getDiffPayloadForFiles,
+    getRepoRoot,
+    readWorkingTreeFile,
+} from "./git.js";
 import { createValidatedComment } from "./review.js";
 
 import type { ParsedFile } from "./types.js";
@@ -645,6 +651,197 @@ describe("branches list", () => {
             { name: "main", current: true },
             { name: "zeta" },
         ]);
+    });
+});
+
+describe("a tracked path that changes type", () => {
+    const branch = { target: "branch" as const, targetRef: "main", includeWorkingTree: false };
+
+    async function swap(repo: string, to: "symlink" | "file"): Promise<void> {
+        await rm(path.join(repo, "entry"));
+        if (to === "symlink") await symlink("new-target", path.join(repo, "entry"));
+        else await writeRepoFile(repo, "entry", "one\ntwo\n");
+    }
+
+    for (const to of ["symlink", "file"] as const) {
+        const contents = { symlink: "new-target", file: "one\ntwo\n" };
+        const from = to === "symlink" ? "file" : "symlink";
+        const modes = { symlink: "120000", file: "100644" };
+
+        test.each(["unstaged", "staged", "committed"])(
+            `${from} replaced by a ${to} is one modified entry when %s`,
+            async (state) => {
+                const repo = await trackedRepo();
+                if (from === "file") await writeRepoFile(repo, "entry", contents.file);
+                else await symlink(contents.symlink, path.join(repo, "entry"));
+                await runGit(repo, "add", "entry");
+                await commitFile(repo, "z.txt", "z\n");
+                await runGit(repo, "checkout", "-b", "feature");
+                await swap(repo, to);
+                await writeRepoFile(repo, "z.txt", "changed\n");
+                if (state !== "unstaged") await runGit(repo, "add", "entry", "z.txt");
+                if (state === "committed") await runGit(repo, "commit", "-m", "swap");
+                const options = state === "committed" ? branch : {};
+
+                const { files } = (await getDiffPayload(repo, options))!;
+                expect(files.map((file) => file.path)).toEqual(["entry", "z.txt"]);
+                const entry = files[0];
+                expect(entry).toMatchObject({
+                    status: "modified",
+                    additions: to === "file" ? 2 : 1,
+                    deletions: from === "file" ? 2 : 1,
+                    oldContents: contents[from],
+                    newContents: contents[to],
+                });
+                expect(entry.oldPath).toBeUndefined();
+                expect(entry.rawPatch).toContain(
+                    `old mode ${modes[from]}\nnew mode ${modes[to]}\n--- a/entry\n+++ b/entry\n`,
+                );
+                expect(await getDiffFile(repo, "entry", options)).toEqual(entry);
+                expect((await getDiffPayloadForFiles(repo, ["entry"], options))!.files).toEqual([
+                    entry,
+                ]);
+
+                for (const [side, lineText, lineType] of [
+                    ["deletions", contents[from].split("\n")[0], "change-deletion"],
+                    ["additions", contents[to].split("\n")[0], "change-addition"],
+                ] as const) {
+                    const comment = createValidatedComment(entry, {
+                        filePath: "entry",
+                        side,
+                        lineNumber: 1,
+                        body: "review",
+                        author: { kind: "agent" },
+                    });
+                    expect(comment).toMatchObject({ lineText, lineType });
+                }
+            },
+        );
+    }
+
+    test.each([
+        ["an empty", ""],
+        ["a binary", "\0\x01"],
+        ["an oversized", "x\n".repeat(300 * 1024)],
+    ])("the link target still shows when it replaces %s file", async (_name, contents) => {
+        const repo = await trackedRepo();
+        await commitFile(repo, "entry", contents);
+        await swap(repo, "symlink");
+        const { files } = (await getDiffPayload(repo))!;
+        expect(files).toHaveLength(1);
+        expect(files[0]).toMatchObject({
+            path: "entry",
+            status: "modified",
+            additions: 1,
+            oldContents: "",
+            newContents: "new-target",
+        });
+        expect(files[0].skipped).toBeUndefined();
+        expect(files[0].rawPatch).toContain("+new-target\n");
+    });
+
+    test("a symlink replaced by an empty or binary file is listed once", async () => {
+        const repo = await trackedRepo();
+        await symlink("old-target", path.join(repo, "entry"));
+        await runGit(repo, "add", "entry");
+        await runGit(repo, "commit", "-m", "link");
+        await rm(path.join(repo, "entry"));
+        await writeRepoFile(repo, "entry", "");
+        const empty = (await getDiffPayload(repo))!.files;
+        expect(empty).toHaveLength(1);
+        expect(empty[0]).toMatchObject({ oldContents: "old-target", newContents: "" });
+        expect(empty[0].skipped).toBeUndefined();
+
+        await writeRepoFile(repo, "entry", "\0\x01");
+        const binary = (await getDiffPayload(repo))!.files;
+        expect(binary).toHaveLength(1);
+        expect(binary[0]).toMatchObject({ status: "modified", skipped: { reason: "binary" } });
+    });
+});
+
+describe("paths taken from a patch", () => {
+    async function outsideFile(): Promise<string> {
+        const outside = await makeTmpDir();
+        dirs.push(outside);
+        await writeRepoFile(outside, "outside.txt", "outside contents\n");
+        return outside;
+    }
+
+    test.each([
+        ["a carriage return", "\r"],
+        ["a line separator", "\u2028"],
+    ])("file text after %s is never read as a diff header", async (_name, separator) => {
+        const outside = await outsideFile();
+        const repo = await trackedRepo();
+        const lines = Array.from({ length: 30 }, (_, index) => `line ${index + 1}`);
+        await commitFile(repo, "a.txt", `${lines.join("\n")}\n`);
+        const relative = path.relative(repo, path.join(outside, "outside.txt"));
+        lines[2] = [
+            "text",
+            "Binary files a and b differ",
+            `diff --git a/${relative} b/${relative}`,
+        ].join(separator);
+        lines[25] = "changed";
+        await writeRepoFile(repo, "a.txt", `${lines.join("\n")}\n`);
+
+        const { files } = (await getDiffPayload(repo))!;
+        expect(files.map((file) => file.path)).toEqual(["a.txt"]);
+        expect(files[0]).toMatchObject({ status: "modified", additions: 2, deletions: 2 });
+        expect(files[0].skipped).toBeUndefined();
+        expect(files[0].newContents).toBe(`${lines.join("\n")}\n`);
+        expect(files[0].rawPatch).toContain(`\n+${lines[2]}\n`);
+        expect(files[0].rawPatch).toContain("\n+changed\n");
+    });
+
+    test("a submodule path is quoted when diff.submodule is log", async () => {
+        const repo = await trackedRepo();
+        await commitFile(repo, "a.txt", "hello\n");
+        await runGit(repo, "config", "diff.submodule", "log");
+        const name = "sub\ndiff --git a/other b/other";
+        const commit = await runGit(repo, "rev-parse", "HEAD");
+        await runGit(repo, "update-index", "--add", "--cacheinfo", `160000,${commit},${name}`);
+        await mkdir(path.join(repo, name), { recursive: true });
+
+        const { files } = (await getDiffPayload(repo))!;
+        expect(files.map((file) => file.path)).toEqual([name]);
+    });
+
+    test("a file name containing another path is not mistaken for that path", async () => {
+        const repo = await trackedRepo();
+        await writeRepoFile(repo, ".gitignore", ".env\n");
+        await writeRepoFile(repo, ".env", "ignored contents\n");
+        await writeRepoFile(repo, "a.js", "one\n");
+        const names = [".env b/1", ".env b/2", "a.js b/logo.bin"];
+        await writeRepoFile(repo, names[0], "");
+        await writeRepoFile(repo, names[1], "");
+        await writeRepoFile(repo, names[2], new Uint8Array([0, 1]));
+        await runGit(repo, "add", ".");
+        await runGit(repo, "commit", "-m", "init");
+        for (const name of names) await rm(path.join(repo, name));
+        await writeRepoFile(repo, "a.js", "one\ntwo\n");
+
+        const { files } = (await getDiffPayload(repo))!;
+        expect(files.map((file) => file.path).sort()).toEqual([
+            ".env b/1",
+            ".env b/2",
+            "a.js",
+            "a.js b/logo.bin",
+        ]);
+        expect(fileByPath(files, "a.js").rawPatch).toContain("+two\n");
+        expect(await getDiffFile(repo, "a.js b/logo.bin")).toMatchObject({ status: "deleted" });
+    });
+
+    test("working tree reads stay inside the repo", async () => {
+        const outside = await outsideFile();
+        const repo = await trackedRepo();
+        await writeRepoFile(repo, "dir/..inside.txt", "inside\n");
+        await symlink(outside, path.join(repo, "link"));
+
+        const relative = path.relative(repo, path.join(outside, "outside.txt"));
+        expect(await readWorkingTreeFile(repo, relative)).toBeNull();
+        expect(await readWorkingTreeFile(repo, "link/outside.txt")).toBeNull();
+        expect(await readWorkingTreeFile(repo, "link")).toBe(outside);
+        expect(await readWorkingTreeFile(repo, "dir/..inside.txt")).toBe("inside\n");
     });
 });
 

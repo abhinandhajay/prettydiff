@@ -397,17 +397,24 @@ export function DiffViewer({
         };
     }, [loadDiff]);
 
+    // A background reload would replace a pending initial load without ever
+    // clearing the loading screen, so start that load over instead.
+    const refreshDiff = useCallback(
+        () => loadDiff(error || initialLoadPending ? "initial" : "reload"),
+        [loadDiff, error, initialLoadPending],
+    );
+
     const wasReconnectingRef = useRef(reconnecting);
     useEffect(() => {
         const recovered = wasReconnectingRef.current && !reconnecting;
         wasReconnectingRef.current = reconnecting;
-        if (recovered) loadDiff(error || !payload ? "initial" : "reload");
-    }, [reconnecting, loadDiff, error, payload]);
+        if (recovered) refreshDiff();
+    }, [reconnecting, refreshDiff]);
 
     const reload = useCallback(() => {
         refreshRepos();
-        loadDiff("reload");
-    }, [loadDiff, refreshRepos]);
+        refreshDiff();
+    }, [refreshDiff, refreshRepos]);
 
     const setOpen = useCallback((path: string, open: boolean) => {
         setOpenMap((m) => ({ ...m, [path]: open }));
@@ -621,13 +628,7 @@ export function DiffViewer({
         return (
             <div className="bg-background flex min-h-screen flex-col">
                 <EmptyState kind="error" title="Couldn't load diff" message={error}>
-                    <Button
-                        variant="outline"
-                        onClick={() => {
-                            refreshRepos();
-                            loadDiff("initial");
-                        }}
-                    >
+                    <Button variant="outline" onClick={reload}>
                         Retry
                     </Button>
                 </EmptyState>
