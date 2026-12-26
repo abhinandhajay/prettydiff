@@ -9,10 +9,11 @@ export interface HubTimings {
     heartbeatTimeoutMs: number;
     heartbeatRetryDelayMs: number;
     takeoverJitterMaxMs: number;
-    takeoverRounds: number;
-    rejoinProbeAttempts: number;
     rejoinProbeDelayMs: number;
 }
+
+const TAKEOVER_ROUNDS = 3;
+const REJOIN_PROBE_ATTEMPTS = 10;
 
 export const DEFAULT_TIMINGS: HubTimings = {
     probeTimeoutMs: 300,
@@ -20,8 +21,6 @@ export const DEFAULT_TIMINGS: HubTimings = {
     heartbeatTimeoutMs: 2000,
     heartbeatRetryDelayMs: 1000,
     takeoverJitterMaxMs: 250,
-    takeoverRounds: 3,
-    rejoinProbeAttempts: 10,
     rejoinProbeDelayMs: 200,
 };
 
@@ -72,10 +71,10 @@ export async function probeHub(port: number, timeoutMs: number): Promise<HubIden
 
 export async function discoverHub(options: {
     preferredPort?: number;
-    probeTimeoutMs?: number;
+    probeTimeoutMs: number;
     ports?: number[];
 }): Promise<{ port: number; identity: HubIdentity } | null> {
-    const timeoutMs = options.probeTimeoutMs ?? DEFAULT_TIMINGS.probeTimeoutMs;
+    const timeoutMs = options.probeTimeoutMs;
     if (options.preferredPort) {
         const identity = await probeHub(options.preferredPort, timeoutMs);
         return identity ? { port: options.preferredPort, identity } : null;
@@ -270,7 +269,7 @@ export async function startInstance(options: InstanceOptions): Promise<InstanceC
 
     async function runTakeover(): Promise<void> {
         const oldPort = state.hubPort;
-        for (let round = 0; round < t.takeoverRounds; round++) {
+        for (let round = 0; round < TAKEOVER_ROUNDS; round++) {
             if (state.stopped) return;
             await sleep(Math.random() * t.takeoverJitterMaxMs);
             try {
@@ -283,7 +282,7 @@ export async function startInstance(options: InstanceOptions): Promise<InstanceC
                 if (!isAddrInUse(err)) throw err;
             }
             // Someone else holds the port — wait for the winner to answer.
-            for (let attempt = 0; attempt < t.rejoinProbeAttempts; attempt++) {
+            for (let attempt = 0; attempt < REJOIN_PROBE_ATTEMPTS; attempt++) {
                 if (state.stopped) return;
                 const identity = await probeHub(oldPort, t.probeTimeoutMs);
                 if (identity) {

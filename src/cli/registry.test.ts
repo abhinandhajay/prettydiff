@@ -31,7 +31,7 @@ describe("HubRegistry", () => {
 
     test("prune drops stale clients but never the hub client", () => {
         let now = 0;
-        const registry = new HubRegistry({ now: () => now, staleMs: 15_000 });
+        const registry = new HubRegistry({ now: () => now });
         registry.register("/hub/repo", "hub-client", { isHub: true });
         const other = registry.register("/other/repo", "c1");
 
@@ -48,7 +48,7 @@ describe("HubRegistry", () => {
 
     test("heartbeat refreshes the prune clock", () => {
         let now = 0;
-        const registry = new HubRegistry({ now: () => now, staleMs: 15_000 });
+        const registry = new HubRegistry({ now: () => now });
         const repo = registry.register("/a/repo", "c1");
         now = 10_000;
         registry.heartbeat(repo.id, "c1");

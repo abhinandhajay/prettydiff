@@ -7,6 +7,8 @@ export function repoIdFor(repoRoot: string): string {
     return createHash("sha256").update(repoRoot).digest("hex").slice(0, 12);
 }
 
+const STALE_MS = 15_000;
+
 interface RegistryEntry {
     repo: RepoInfo;
     clients: Map<string, number>;
@@ -16,11 +18,9 @@ export class HubRegistry {
     private entries = new Map<string, RegistryEntry>();
     private hubClientId: string | undefined;
     private now: () => number;
-    private staleMs: number;
 
-    constructor(opts: { now?: () => number; staleMs?: number } = {}) {
+    constructor(opts: { now?: () => number } = {}) {
         this.now = opts.now ?? Date.now;
-        this.staleMs = opts.staleMs ?? 15_000;
     }
 
     register(repoRoot: string, clientId: string, opts: { isHub?: boolean } = {}): RepoInfo {
@@ -53,7 +53,7 @@ export class HubRegistry {
     }
 
     prune(): void {
-        const cutoff = this.now() - this.staleMs;
+        const cutoff = this.now() - STALE_MS;
         for (const [id, entry] of this.entries) {
             for (const [clientId, lastBeat] of entry.clients) {
                 if (clientId === this.hubClientId) continue;
