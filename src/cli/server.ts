@@ -42,7 +42,7 @@ export interface StartedServer {
     close: () => Promise<void>;
 }
 
-export interface ServerOptions {
+interface ServerOptions {
     port: number;
     version: string;
     hubId: string;

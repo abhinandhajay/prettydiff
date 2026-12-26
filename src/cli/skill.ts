@@ -37,7 +37,7 @@ Example:
   prettydiff skill install --agent codex
 `;
 
-export type SkillAgent = "all" | "codex" | "claude";
+type SkillAgent = "all" | "codex" | "claude";
 
 interface SkillIo {
     stdout: (text: string) => void;

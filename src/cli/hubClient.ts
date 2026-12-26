@@ -15,7 +15,7 @@ export interface HubTimings {
 const TAKEOVER_ROUNDS = 3;
 const REJOIN_PROBE_ATTEMPTS = 10;
 
-export const DEFAULT_TIMINGS: HubTimings = {
+const DEFAULT_TIMINGS: HubTimings = {
     probeTimeoutMs: 300,
     heartbeatIntervalMs: 5000,
     heartbeatTimeoutMs: 2000,
@@ -24,7 +24,7 @@ export const DEFAULT_TIMINGS: HubTimings = {
     rejoinProbeDelayMs: 200,
 };
 
-export type HeartbeatResult = "ok" | "unknown" | "refused" | "timeout";
+type HeartbeatResult = "ok" | "unknown" | "refused" | "timeout";
 
 function sleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
@@ -95,7 +95,7 @@ export async function discoverHub(options: {
     return null;
 }
 
-export async function registerWithHub(
+async function registerWithHub(
     port: number,
     repoRoot: string,
     clientId: string,
@@ -110,7 +110,7 @@ export async function registerWithHub(
     }
 }
 
-export async function sendHeartbeat(
+async function sendHeartbeat(
     port: number,
     repoId: string,
     clientId: string,
@@ -126,7 +126,7 @@ export async function sendHeartbeat(
     }
 }
 
-export async function unregisterFromHub(
+async function unregisterFromHub(
     port: number,
     repoId: string,
     clientId: string,
@@ -139,7 +139,7 @@ export async function unregisterFromHub(
     }
 }
 
-export interface InstanceOptions {
+interface InstanceOptions {
     repoRoot: string;
     clientId: string;
     version: string;

@@ -4,7 +4,7 @@ const PACKAGE_NAME = "@abhinandhajay/prettydiff";
 const REGISTRY_URL = `https://registry.npmjs.org/${encodeURIComponent(PACKAGE_NAME)}/latest`;
 const TIMEOUT_MS = 1500;
 
-export type Installer = "bun" | "pnpm" | "yarn" | "npm";
+type Installer = "bun" | "pnpm" | "yarn" | "npm";
 
 export async function checkForUpdate(currentVersion: string): Promise<string | null> {
     if (isEnvTrue(process.env.PRETTYDIFF_NO_UPDATE_CHECK)) return null;
