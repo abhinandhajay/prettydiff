@@ -174,11 +174,6 @@ function FileCardImpl({
         [],
     );
 
-    const handleOpenChange = useCallback(
-        (next: boolean) => onOpenChange(file.path, next),
-        [file.path, onOpenChange],
-    );
-
     const lineAnnotations = useMemo<DiffLineAnnotation<AnnotationMeta>[]>(() => {
         const grouped = commentsByKey(comments.filter((c) => !c.stale));
         const annotations: DiffLineAnnotation<AnnotationMeta>[] = [];
@@ -219,22 +214,21 @@ function FileCardImpl({
         [comments],
     );
 
-    const handleGutterClick = useCallback(
-        (getHover: () => { lineNumber: number; side: CommentSide } | undefined) => {
-            const hover = getHover();
-            if (!hover) return;
-            const derived = deriveLineType(patchIndex, hover.side, hover.lineNumber);
-            if (!derived) return;
-            onRequestDraft({
-                filePath: file.path,
-                side: hover.side,
-                lineNumber: hover.lineNumber,
-                lineType: derived.lineType,
-                lineText: derived.lineText,
-            });
-        },
-        [file.path, patchIndex, onRequestDraft],
-    );
+    const handleGutterClick = (
+        getHover: () => { lineNumber: number; side: CommentSide } | undefined,
+    ) => {
+        const hover = getHover();
+        if (!hover) return;
+        const derived = deriveLineType(patchIndex, hover.side, hover.lineNumber);
+        if (!derived) return;
+        onRequestDraft({
+            filePath: file.path,
+            side: hover.side,
+            lineNumber: hover.lineNumber,
+            lineType: derived.lineType,
+            lineText: derived.lineText,
+        });
+    };
 
     const [hoveredLine, setHoveredLine] = useState<{
         lineNumber: number;
@@ -273,12 +267,9 @@ function FileCardImpl({
         [file.path, file.newContents],
     );
 
-    const hoverOccupied = useMemo(() => {
-        if (!hoveredLine) return false;
-        return lineAnnotations.some(
-            (a) => a.side === hoveredLine.side && a.lineNumber === hoveredLine.lineNumber,
-        );
-    }, [hoveredLine, lineAnnotations]);
+    const hoverOccupied = lineAnnotations.some(
+        (a) => a.side === hoveredLine?.side && a.lineNumber === hoveredLine.lineNumber,
+    );
 
     return (
         <section
@@ -286,7 +277,7 @@ function FileCardImpl({
             className="group/card border-border bg-card relative overflow-clip border-r border-b"
             data-file-path={file.path}
         >
-            <Collapsible open={open} onOpenChange={handleOpenChange}>
+            <Collapsible open={open} onOpenChange={(next) => onOpenChange(file.path, next)}>
                 <div className="bg-card border-border sticky top-0 z-10 flex min-h-10 items-center justify-between gap-3 border-b px-3 py-1.5 pl-4">
                     <CollapsibleTrigger asChild>
                         <button className="flex min-w-0 flex-1 items-center gap-2 text-left">
@@ -305,15 +296,10 @@ function FileCardImpl({
                                             {file.oldPath}
                                         </span>
                                         <span className="text-muted-foreground mx-1.5">→</span>
-                                        <span className="text-muted-foreground">{dir}</span>
-                                        <span className="text-foreground font-medium">{base}</span>
                                     </>
-                                ) : (
-                                    <>
-                                        <span className="text-muted-foreground">{dir}</span>
-                                        <span className="text-foreground font-medium">{base}</span>
-                                    </>
-                                )}
+                                ) : null}
+                                <span className="text-muted-foreground">{dir}</span>
+                                <span className="text-foreground font-medium">{base}</span>
                             </span>
                         </button>
                     </CollapsibleTrigger>
@@ -339,10 +325,7 @@ function FileCardImpl({
                             variant="ghost"
                             size="icon"
                             className="text-muted-foreground hover:text-foreground size-7"
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                navigator.clipboard?.writeText(file.path);
-                            }}
+                            onClick={() => navigator.clipboard?.writeText(file.path)}
                             title="Copy path"
                         >
                             <Copy className="size-3.5" />
