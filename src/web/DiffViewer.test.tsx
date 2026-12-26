@@ -146,26 +146,28 @@ async function largeDiffPrepared() {
     });
 }
 
+const bigContents = "changed\n".repeat(6000);
+const largePayload: DiffPayload = {
+    ...payload,
+    branches: [{ name: "main", current: true }],
+    files: [
+        {
+            path: "big.txt",
+            status: "added",
+            additions: 6000,
+            deletions: 0,
+            rawPatch: `@@ -0,0 +1,6000 @@\n${bigContents.replace(/^(?=.)/gm, "+")}`,
+            oldContents: "",
+            newContents: bigContents,
+        },
+    ],
+};
+
 test("shows a second large diff that shares files with the first", async () => {
     let calls = 0;
-    const contents = "changed\n".repeat(6000);
     mockDiff(() => {
         calls++;
-        return json({
-            ...payload,
-            branches: [{ name: "main", current: true }],
-            files: [
-                {
-                    path: "big.txt",
-                    status: "added",
-                    additions: 6000,
-                    deletions: 0,
-                    rawPatch: `@@ -0,0 +1,6000 @@\n${contents.replace(/^(?=.)/gm, "+")}`,
-                    oldContents: "",
-                    newContents: contents,
-                },
-            ],
-        });
+        return json(largePayload);
     });
     render(<DiffViewer {...props} />);
     await largeDiffPrepared();
@@ -174,6 +176,66 @@ test("shows a second large diff that shares files with the first", async () => {
     await largeDiffPrepared();
     expect(calls).toBe(2);
 }, 15_000);
+
+for (const moment of ["fetching", "preparing"]) {
+    test(`reloading while a target switch is ${moment} still shows the diff`, async () => {
+        let calls = 0;
+        let resolve!: (response: Response) => void;
+        mockDiff(() => {
+            calls++;
+            if (calls === 2) return new Promise((done) => (resolve = done));
+            return json(largePayload);
+        });
+        render(<DiffViewer {...props} />);
+        await largeDiffPrepared();
+
+        fireEvent.click(screen.getByRole("radio", { name: /relative to a base branch/ }));
+        const reload = () => fireEvent.click(screen.getByRole("button", { name: "Reload diff" }));
+        if (moment === "fetching") {
+            reload();
+        } else {
+            // findByText resolves after the two frames this state lasts for.
+            const observer = new MutationObserver(() => {
+                if (!screen.queryByText("Preparing large diff")) return;
+                observer.disconnect();
+                reload();
+            });
+            observer.observe(document.body, { childList: true, subtree: true });
+            resolve(json(largePayload));
+        }
+        await waitFor(() => expect(calls).toBe(3));
+        await largeDiffPrepared();
+        await act(async () => resolve(json(payload)));
+        expect(screen.queryByText("No changes")).not.toBeInTheDocument();
+    }, 15_000);
+}
+
+test("a hub reconnect during a target switch still shows the diff", async () => {
+    let calls = 0;
+    mockDiff(() => (++calls === 2 ? new Promise(() => {}) : json(largePayload)));
+    const { rerender } = render(<DiffViewer {...props} />);
+    await largeDiffPrepared();
+    fireEvent.click(screen.getByRole("radio", { name: /relative to a base branch/ }));
+    rerender(<DiffViewer {...props} reconnecting />);
+    rerender(<DiffViewer {...props} />);
+    await largeDiffPrepared();
+    expect(calls).toBe(3);
+}, 15_000);
+
+test("a failed reload during a target switch shows the error", async () => {
+    let calls = 0;
+    mockDiff(() => {
+        calls++;
+        if (calls === 1) return json(payload);
+        if (calls === 2) return new Promise(() => {});
+        return new Response(null, { status: 500 });
+    });
+    render(<DiffViewer {...props} />);
+    await screen.findByText("No changes");
+    fireEvent.click(screen.getByRole("radio", { name: /relative to a base branch/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Reload diff" }));
+    await screen.findByText("fetch /api/diff failed: 500");
+});
 
 test("empty diffs keep outdated comments accessible and deletable", async () => {
     let deleted = false;
