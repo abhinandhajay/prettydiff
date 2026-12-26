@@ -42,8 +42,8 @@ describe("HubRegistry", () => {
         now = 15_001;
         registry.prune();
         expect(registry.list()).toHaveLength(1);
-        expect(registry.resolveRepoRoot(other.id)).toBeNull();
-        expect(registry.resolveRepoRoot(undefined)).toBe("/hub/repo");
+        expect(registry.resolveRepo(other.id)).toBeNull();
+        expect(registry.resolveRepo(undefined)?.repoRoot).toBe("/hub/repo");
     });
 
     test("heartbeat refreshes the prune clock", () => {

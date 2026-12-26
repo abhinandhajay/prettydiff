@@ -71,18 +71,11 @@ export class HubRegistry {
         });
     }
 
-    resolveRepoRoot(repoId: string | undefined): string | null {
-        if (repoId === undefined) {
-            for (const entry of this.entries.values()) {
-                if (entry.repo.isHub) return entry.repo.repoRoot;
-            }
-            return null;
-        }
-        return this.entries.get(repoId)?.repo.repoRoot ?? null;
-    }
-
     resolveRepo(repoId: string | undefined): RepoInfo | null {
-        const repoRoot = this.resolveRepoRoot(repoId);
-        return this.list().find((repo) => repo.repoRoot === repoRoot) ?? null;
+        const repo =
+            repoId === undefined
+                ? this.list().find((entry) => entry.isHub)
+                : this.entries.get(repoId)?.repo;
+        return repo ?? null;
     }
 }

@@ -166,9 +166,9 @@ export async function startServer(options: ServerOptions): Promise<StartedServer
     });
 
     app.get("/api/diff", async (c) => {
-        const repoRoot = registry.resolveRepoRoot(c.req.query("repo"));
-        if (!repoRoot) return c.json({ error: "unknown repo" }, 404);
-        const payload = await getDiffPayload(repoRoot, diffOptions(c));
+        const repo = registry.resolveRepo(c.req.query("repo"));
+        if (!repo) return c.json({ error: "unknown repo" }, 404);
+        const payload = await getDiffPayload(repo.repoRoot, diffOptions(c));
         if (!payload) return c.json({ error: "not a git repository" }, 500);
         return c.json(payload);
     });
