@@ -48,10 +48,10 @@
     "dependencies": {
         "@hono/node-server": "^2.0.6",
         "get-port": "^7.2.0",
-        "hono": "^4.12.27",
+        "hono": "^5.0.6",
         "mri": "^1.2.0",
         "open": "^11.0.0",
-        "parse-diff": "^0.14.0"
+        "parse-diff": "^0.15.0"
     },
     "devDependencies": {
         "@happy-dom/global-registrator": "^21.0.4",
@@ -74,8 +74,8 @@
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
         "lucide-react": "^1.23.0",
-        "oxfmt": "0.80.0",
-        "oxlint": "1.95.0",
+        "oxfmt": "0.85.0",
+        "oxlint": "1.100.0",
         "react": "^19.2.7",
         "react-dom": "^19.2.7",
         "react-resizable-panels": "^4.12.0",
